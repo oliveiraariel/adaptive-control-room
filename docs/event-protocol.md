@@ -6,7 +6,7 @@
 `execution_id`, `agent`, `role`, `skills`, `model`, `provider`,
 `attempt`, `wave`, `status`, `verdict`.
 
-Supported event types are `orchestration_started`, `work_unit_created`,
+Supported event types are `orchestration_started`, `work_unit_created`, `work_unit_ready`,
 `worker_dispatched`, `worker_started`, `model_selected`, `work_unit_status_changed`,
 `worker_escalated`, `evaluation_finalized`, and `orchestration_completed`.
 
