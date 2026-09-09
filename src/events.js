@@ -1,7 +1,7 @@
 const EVENT_TYPES = new Set([
-  'ORCHESTRATION_STARTED', 'WORK_UNIT_CREATED', 'WORKER_DISPATCHED',
-  'WORKER_STARTED', 'WORK_UNIT_STATUS_CHANGED', 'WORKER_ESCALATED',
-  'EVALUATION_FINALIZED', 'ORCHESTRATION_COMPLETED'
+  'orchestration_started', 'work_unit_created', 'worker_dispatched',
+  'worker_started', 'model_selected', 'work_unit_status_changed', 'worker_escalated',
+  'evaluation_finalized', 'orchestration_completed'
 ]);
 const STATUSES = new Set(['WAITING','READY','DISPATCHED','RUNNING','EVALUATING','ACCEPTED','ACCEPTED_WITH_CONDITIONS','RETURNED','REVISION_REQUIRED','BLOCKED','FAILED','CANCELLED','COMPLETED']);
 const TYPES = { string: 300, short: 120, list: 12 };
@@ -9,10 +9,11 @@ const text = (v, max) => typeof v === 'string' ? v.slice(0, max) : undefined;
 
 export function projectEvent(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('event must be an object');
-  if (!EVENT_TYPES.has(input.event_type)) throw new Error('unsupported event_type');
+  const eventType = typeof input.event_type === 'string' ? input.event_type.toLowerCase() : '';
+  if (!EVENT_TYPES.has(eventType)) throw new Error('unsupported event_type');
   const event = {
     event_id: text(input.event_id, TYPES.short) || crypto.randomUUID(),
-    event_type: input.event_type,
+    event_type: eventType,
     timestamp: text(input.timestamp, TYPES.short) || new Date().toISOString(),
     orchestration_id: text(input.orchestration_id, TYPES.short),
     work_unit_id: text(input.work_unit_id, TYPES.short),

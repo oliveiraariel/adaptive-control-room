@@ -6,9 +6,9 @@
 `execution_id`, `agent`, `role`, `objective`, `skills`, `model`, `provider`,
 `attempt`, `wave`, `status`, `verdict`, `summary`.
 
-Supported event types are `ORCHESTRATION_STARTED`, `WORK_UNIT_CREATED`,
-`WORKER_DISPATCHED`, `WORKER_STARTED`, `WORK_UNIT_STATUS_CHANGED`,
-`WORKER_ESCALATED`, `EVALUATION_FINALIZED`, and `ORCHESTRATION_COMPLETED`.
+Supported event types are `orchestration_started`, `work_unit_created`,
+`worker_dispatched`, `worker_started`, `model_selected`, `work_unit_status_changed`,
+`worker_escalated`, `evaluation_finalized`, and `orchestration_completed`.
 
 Prompts, transcripts, reasoning, tool arguments/results, credentials, tokens,
 headers, cookies, and unknown fields are never persisted or sent to the UI.
