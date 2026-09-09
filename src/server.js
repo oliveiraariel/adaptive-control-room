@@ -8,6 +8,8 @@ import { projectEvent } from './events.js';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const store = new EventStore(join(root, 'data/events.jsonl'));
 const clients = new Set();
+const sourcePath = process.env.ADAPTIVE_OBSERVABILITY_LOG;
+let sourceOffset = 0;
 const send = (res, event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
 const json = (res, code, body) => { res.writeHead(code, {'content-type':'application/json'}); res.end(JSON.stringify(body)); };
 function body(req) { return new Promise((resolve, reject) => { let data=''; req.on('data', c => { data += c; if (data.length > 100_000) reject(new Error('payload too large')); }); req.on('end', () => { try { resolve(JSON.parse(data)); } catch { reject(new Error('invalid JSON')); } }); req.on('error', reject); }); }
@@ -33,4 +35,20 @@ const server = createServer(async (req, res) => {
 });
 
 await store.load();
+async function ingestAdaptiveEvents() {
+  if (!sourcePath) return;
+  try {
+    const raw = await readFile(sourcePath, 'utf8');
+    const lines = raw.split('\n').filter(Boolean);
+    for (const line of lines.slice(sourceOffset)) {
+      try {
+        const event = projectEvent(JSON.parse(line));
+        if (await store.append(event)) for (const client of clients) send(client, event);
+      } catch { /* malformed external lines fail closed */ }
+    }
+    sourceOffset = lines.length;
+  } catch (error) { if (error.code !== 'ENOENT') console.error('Adaptive event source error:', error.message); }
+}
+await ingestAdaptiveEvents();
+if (sourcePath) setInterval(ingestAdaptiveEvents, 500);
 server.listen(Number(process.env.PORT || 8787), '127.0.0.1', () => console.log('Adaptive Control Room listening on http://127.0.0.1:8787'));
