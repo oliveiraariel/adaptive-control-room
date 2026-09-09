@@ -39,3 +39,13 @@ test('does not materialize uncorrelated planner events as work-unit cards', asyn
   await store.append(projectEvent({ event_id: 'planner', event_type: 'MODEL_SELECTED', work_unit_id: 'planner-task', model: 'gpt' }));
   assert.equal(store.snapshot().length, 0);
 });
+
+test('keeps identical work-unit ids isolated across orchestrations', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'control-room-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+  for (const orchestration_id of ['orch-a', 'orch-b']) {
+    await store.append(projectEvent({ orchestration_id, work_unit_id: 'same-id', event_type: 'MODEL_SELECTED', model: orchestration_id, provider: 'openai', skills: [orchestration_id] }));
+  }
+  assert.equal(store.snapshot().length, 2);
+  assert.deepEqual(store.snapshot().map(card => card.model).sort(), ['orch-a', 'orch-b']);
+});
