@@ -19,11 +19,11 @@ export function projectEvent(input) {
     work_unit_id: text(input.work_unit_id, TYPES.short),
     execution_id: text(input.execution_id, TYPES.short),
     agent: text(input.agent, TYPES.short), role: text(input.role, TYPES.short),
-    objective: text(input.objective, TYPES.string), model: text(input.model, TYPES.short),
+    model: text(input.model, TYPES.short),
     provider: text(input.provider, TYPES.short), attempt: Number.isInteger(input.attempt) ? input.attempt : undefined,
     wave: Number.isInteger(input.wave) ? input.wave : undefined,
     status: STATUSES.has(input.status) ? input.status : undefined,
-    verdict: text(input.verdict, TYPES.short), summary: text(input.summary, TYPES.string),
+    verdict: text(input.verdict, TYPES.short),
     skills: Array.isArray(input.skills) ? input.skills.filter(x => typeof x === 'string').slice(0, TYPES.list).map(x => x.slice(0, TYPES.short)) : []
   };
   if (!event.orchestration_id && !event.work_unit_id) throw new Error('correlation identifier required');
