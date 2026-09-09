@@ -23,6 +23,9 @@ ADAPTIVE_OBSERVABILITY_LOG=/tmp/adaptive-events.jsonl npm start
 ADAPTIVE_OBSERVABILITY_LOG=/tmp/adaptive-events.jsonl adaptive-orchestrator orchestrate --objective "..."
 ```
 
+Use `CONTROL_ROOM_EVENTS=/tmp/control-room.jsonl` for an isolated validation
+store without changing the default local history.
+
 Events can also be posted to `POST /api/events` as JSON. Only documented
 operational fields are retained; unknown fields and sensitive content are
 discarded. Objective prose, transcripts, reasoning, prompts, and results are

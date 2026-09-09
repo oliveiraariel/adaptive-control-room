@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { projectEvent } from '../src/events.js';
+import { EventStore } from '../src/store.js';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 test('projects only allowlisted safe fields', () => {
   const result = projectEvent({event_id:'e1',event_type:'WORKER_STARTED',work_unit_id:'wu-1',status:'RUNNING',skills:['architecture'],prompt:'secret',token:'secret'});
@@ -10,4 +14,28 @@ test('projects only allowlisted safe fields', () => {
 test('rejects unsupported and uncorrelated events', () => {
   assert.throws(() => projectEvent({event_type:'UNKNOWN',work_unit_id:'wu'}));
   assert.throws(() => projectEvent({event_type:'WORKER_STARTED'}));
+});
+
+test('aggregates out-of-order lifecycle events into one current card', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'control-room-'));
+  const path = join(dir, 'events.jsonl');
+  const store = new EventStore(path);
+  const add = event => store.append(projectEvent({ orchestration_id: 'orch', work_unit_id: 'wu', ...event }));
+  await add({ event_id: 'done', event_type: 'WORK_UNIT_STATUS_CHANGED', status: 'COMPLETED', verdict: 'ACCEPTED', attempt: 1, wave: 1 });
+  await add({ event_id: 'created', event_type: 'WORK_UNIT_CREATED', status: 'WAITING', role: 'Worker', skills: ['engineering-lifecycle'] });
+  await add({ event_id: 'model', event_type: 'MODEL_SELECTED', model: 'gpt', provider: 'openai', skills: ['testing'] });
+  assert.equal(store.snapshot().length, 1);
+  const card = store.snapshot()[0];
+  assert.equal(card.status, 'COMPLETED');
+  assert.equal(card.verdict, 'ACCEPTED');
+  assert.equal(card.model, 'gpt');
+  assert.deepEqual(card.skills, ['engineering-lifecycle', 'testing']);
+  assert.equal((await readFile(path, 'utf8')).trim().split('\n').length, 3);
+});
+
+test('does not materialize uncorrelated planner events as work-unit cards', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'control-room-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+  await store.append(projectEvent({ event_id: 'planner', event_type: 'MODEL_SELECTED', work_unit_id: 'planner-task', model: 'gpt' }));
+  assert.equal(store.snapshot().length, 0);
 });

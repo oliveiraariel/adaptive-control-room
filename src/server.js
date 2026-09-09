@@ -6,7 +6,7 @@ import { EventStore } from './store.js';
 import { projectEvent } from './events.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const store = new EventStore(join(root, 'data/events.jsonl'));
+const store = new EventStore(process.env.CONTROL_ROOM_EVENTS || join(root, 'data/events.jsonl'));
 const clients = new Set();
 const sourcePath = process.env.ADAPTIVE_OBSERVABILITY_LOG;
 let sourceOffset = 0;
