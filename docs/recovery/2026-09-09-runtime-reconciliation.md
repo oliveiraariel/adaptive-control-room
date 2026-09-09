@@ -56,3 +56,12 @@ fact that its current Gateway client discards events and has no persistent
 stream. The MVP must not pretend that local ingestion is already real Adaptive
 integration; that limitation must remain explicit in the product docs.
 
+## Follow-up interruption incident
+
+The PR #16 review gate was interrupted when the main session ended while the
+independent GPT-5.6 Sol review was pending. Recovery found that reviewer had
+completed with `REQUEST CHANGES`; no reviewer session was active or orphaned,
+and no redispatch was performed during reconciliation. The same incident
+included WebSocket-to-HTTPS fallback responses with HTTP 503. These are
+operational recovery evidence, not product-state events, and must not be
+treated as an approval or merge signal.
