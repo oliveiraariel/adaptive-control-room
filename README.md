@@ -4,12 +4,10 @@ Private Phase 1 observability MVP for Adaptive AI Orchestrator executions.
 
 ## Status
 
-This first tracer bullet provides a local, allowlisted structured-event
-ingestion seam, append-only persistence, snapshot retrieval, and SSE updates.
-Direct Adaptive Gateway subscription is not yet available: the current
-Adaptive Gateway client discards unsolicited events and has no persistent
-event stream. The limitation and integration boundary are documented rather
-than hidden.
+The MVP provides a local, allowlisted structured-event ingestion seam,
+append-only persistence, snapshot retrieval, and SSE updates. Adaptive now
+publishes safe lifecycle/model events to JSONL when configured with
+`ADAPTIVE_OBSERVABILITY_LOG`; the Control Room tails that file.
 
 ## Run
 
@@ -18,8 +16,17 @@ npm start
 # open http://127.0.0.1:8787
 ```
 
-Events can be posted to `POST /api/events` as JSON. Only the documented fields
-are retained; unknown fields and sensitive content are discarded.
+For real Adaptive observation, use the same log path for both processes:
+
+```bash
+ADAPTIVE_OBSERVABILITY_LOG=/tmp/adaptive-events.jsonl npm start
+ADAPTIVE_OBSERVABILITY_LOG=/tmp/adaptive-events.jsonl adaptive-orchestrator orchestrate --objective "..."
+```
+
+Events can also be posted to `POST /api/events` as JSON. Only documented
+operational fields are retained; unknown fields and sensitive content are
+discarded. Objective prose, transcripts, reasoning, prompts, and results are
+excluded from the cross-process contract.
 
 ## Verify
 
