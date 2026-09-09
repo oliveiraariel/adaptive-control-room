@@ -1,5 +1,5 @@
 const EVENT_TYPES = new Set([
-  'orchestration_started', 'work_unit_created', 'worker_dispatched',
+  'orchestration_started', 'work_unit_created', 'work_unit_ready', 'worker_dispatched',
   'worker_started', 'model_selected', 'work_unit_status_changed', 'worker_escalated',
   'evaluation_finalized', 'orchestration_completed'
 ]);

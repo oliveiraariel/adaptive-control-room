@@ -16,6 +16,12 @@ test('rejects unsupported and uncorrelated events', () => {
   assert.throws(() => projectEvent({event_type:'WORKER_STARTED'}));
 });
 
+test('accepts the producer work-unit-ready lifecycle event', () => {
+  const result = projectEvent({ event_type: 'WORK_UNIT_READY', orchestration_id: 'orch', work_unit_id: 'wu', status: 'READY' });
+  assert.equal(result.event_type, 'work_unit_ready');
+  assert.equal(result.status, 'READY');
+});
+
 test('aggregates out-of-order lifecycle events into one current card', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'control-room-'));
   const path = join(dir, 'events.jsonl');
