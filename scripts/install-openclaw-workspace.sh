@@ -41,7 +41,6 @@ fi
 
 mkdir -p "$UNIT_DIR" "$BIN_DIR"
 
-ROOT_Q="$(systemd_quote "$ROOT")"
 NODE_Q="$(systemd_quote "$NODE_BIN")"
 SERVER_Q="$(systemd_quote "$SERVER_PATH")"
 
@@ -52,7 +51,6 @@ After=network.target
 
 [Service]
 Type=simple
-WorkingDirectory=$ROOT_Q
 ExecStart=$NODE_Q $SERVER_Q
 Environment=PORT=8787
 Restart=on-failure
@@ -61,6 +59,13 @@ RestartSec=2
 [Install]
 WantedBy=default.target
 EOF
+
+# server.js resolves its application root from import.meta.url, so a
+# WorkingDirectory directive is unnecessary. Avoiding it also keeps paths with
+# spaces (for example "Área de trabalho") valid across systemd versions.
+if command -v systemd-analyze >/dev/null 2>&1; then
+  systemd-analyze --user verify "$UNIT_PATH" >/dev/null
+fi
 
 install -m 0755 "$ROOT/scripts/openclaw-workspace" "$LAUNCHER_PATH"
 systemctl --user daemon-reload
