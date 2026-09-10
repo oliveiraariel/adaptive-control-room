@@ -18,7 +18,7 @@ export class EventStore {
       const run = runs.get(orchestrationId) || { orchestration_id: orchestrationId, first_timestamp: event.timestamp, last_timestamp: event.timestamp, status: 'UNKNOWN', work_unit_count: 0 };
       if (event.timestamp && event.timestamp < run.first_timestamp) run.first_timestamp = event.timestamp;
       if (event.timestamp && event.timestamp > run.last_timestamp) run.last_timestamp = event.timestamp;
-      if (event.event_type === 'orchestration_started') run.status = 'RUNNING';
+      if (event.event_type === 'orchestration_started' && !['COMPLETED','FAILED','CANCELLED','BLOCKED'].includes(run.status)) run.status = 'RUNNING';
       if (event.event_type === 'orchestration_completed') run.status = event.status || 'COMPLETED';
       runs.set(orchestrationId, run);
     }
@@ -36,8 +36,9 @@ export class EventStore {
     if (!orchestrationId || !event.work_unit_id) return;
     const key = `${orchestrationId}:${event.work_unit_id}`;
     const previous = this.current.get(key) || {};
-    const next = { ...previous, ...event, orchestration_id: orchestrationId, usage: { ...(previous.usage || {}), ...(event.usage || {}) }, cost: { ...(previous.cost || {}), ...(event.cost || {}) } };
-    if (!Object.keys(next.cost).length) delete next.cost;
+    const incomingCost = event.cost?.status === 'unknown' ? { status: 'unknown' } : event.cost;
+    const next = { ...previous, ...event, orchestration_id: orchestrationId, usage: { ...(previous.usage || {}), ...(event.usage || {}) }, cost: incomingCost ? { ...(incomingCost.status === 'unknown' ? {} : (previous.cost || {})), ...incomingCost } : previous.cost };
+    if (!next.cost || !Object.keys(next.cost).length) delete next.cost;
     if (previous.status && event.status && statusRank(event.status) < statusRank(previous.status)) next.status = previous.status;
     next.skills = [...new Set([...(previous.skills || []), ...(event.skills || [])])];
     this.current.set(key, next);
