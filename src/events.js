@@ -24,10 +24,25 @@ export function projectEvent(input) {
     wave: Number.isInteger(input.wave) ? input.wave : undefined,
     status: STATUSES.has(input.status) ? input.status : undefined,
     verdict: text(input.verdict, TYPES.short),
-    skills: Array.isArray(input.skills) ? input.skills.filter(x => typeof x === 'string').slice(0, TYPES.list).map(x => x.slice(0, TYPES.short)) : []
+    skills: Array.isArray(input.skills) ? input.skills.filter(x => typeof x === 'string').slice(0, TYPES.list).map(x => x.slice(0, TYPES.short)) : [],
+    usage: usage(input.usage), cost: cost(input.cost)
   };
   if (!event.orchestration_id && !event.work_unit_id) throw new Error('correlation identifier required');
   return Object.fromEntries(Object.entries(event).filter(([, v]) => v !== undefined));
+}
+function usage(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const fields = ['input_tokens','output_tokens','cache_read_tokens','cache_write_tokens','total_tokens'];
+  const result = Object.fromEntries(fields.filter(key => Number.isFinite(value[key]) && value[key] >= 0).map(key => [key, value[key]]));
+  return Object.keys(result).length ? result : undefined;
+}
+function cost(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const result = {};
+  if (['actual','estimated','unknown'].includes(value.status)) result.status = value.status;
+  if (typeof value.usd === 'number' && Number.isFinite(value.usd) && value.usd >= 0) result.usd = value.usd;
+  if (typeof value.pricing_source === 'string') result.pricing_source = value.pricing_source.slice(0, TYPES.string);
+  return Object.keys(result).length ? result : undefined;
 }
 
 export { EVENT_TYPES, STATUSES };

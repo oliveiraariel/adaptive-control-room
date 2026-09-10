@@ -17,7 +17,7 @@ function body(req) { return new Promise((resolve, reject) => { let data=''; req.
 const server = createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && req.url === '/api/health') return json(res, 200, {ok:true, events:store.events.length});
-    if (req.method === 'GET' && req.url === '/api/snapshot') return json(res, 200, {events:store.snapshot()});
+    if (req.method === 'GET' && req.url === '/api/snapshot') return json(res, 200, {events:store.snapshot(), orchestrations:store.orchestrations()});
     if (req.method === 'GET' && req.url === '/api/events/stream') {
       res.writeHead(200, {'content-type':'text/event-stream','cache-control':'no-cache','connection':'keep-alive'});
       res.write(': connected\n\n'); for (const event of store.events) send(res, event); clients.add(res); req.on('close', () => clients.delete(res)); return;
