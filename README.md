@@ -12,7 +12,50 @@ application store is `data/events.jsonl`, and the default Adaptive source is
 `data/adaptive-events.jsonl`; both survive browser refresh, server restart, and
 reopening the page. Temporary files are for isolated tests only.
 
-## Run
+## Daily OpenClaw workspace
+
+For the normal Linux desktop workflow, install the user-level integration once:
+
+```bash
+bash scripts/install-openclaw-workspace.sh
+```
+
+The installer creates an `adaptive-control-room.service` user service and installs
+`openclaw-workspace` under `~/.local/bin`. It deliberately does **not** enable the
+service at login.
+
+After installation, use this as the normal entrypoint:
+
+```bash
+openclaw-workspace
+```
+
+That command:
+
+1. reuses an already healthy Control Room instance if one is running;
+2. otherwise starts `adaptive-control-room.service` in the background;
+3. waits for the Control Room to become available;
+4. opens `http://127.0.0.1:8787`;
+5. runs `openclaw dashboard`, which opens the official OpenClaw Dashboard.
+
+The managed Control Room restarts automatically on process failure while the
+user service is running. Useful lifecycle commands are:
+
+```bash
+openclaw-workspace status
+openclaw-workspace restart
+openclaw-workspace stop
+```
+
+To remove only this integration:
+
+```bash
+bash scripts/uninstall-openclaw-workspace.sh
+```
+
+## Manual run
+
+The Control Room can still be run directly for development:
 
 ```bash
 npm start
@@ -41,6 +84,7 @@ counts and cost metadata are retained when available; otherwise the UI shows
 
 ```bash
 npm test
+bash -n scripts/*.sh
 ```
 
 ## Phase 1 validation status
