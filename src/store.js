@@ -48,7 +48,7 @@ export class EventStore {
     const key = `${orchestrationId}:${event.work_unit_id}`;
     const previous = this.current.get(key) || {};
     const incomingCost = event.cost?.status === 'unknown' ? { status: 'unknown' } : event.cost;
-    const next = { ...previous, ...event, orchestration_id: orchestrationId, usage: { ...(previous.usage || {}), ...(event.usage || {}) }, cost: incomingCost ? { ...(incomingCost.status === 'unknown' ? {} : (previous.cost || {})), ...incomingCost } : previous.cost };
+    const next = { ...previous, ...event, orchestration_id: orchestrationId, started_at: previous.started_at || event.timestamp, updated_at: event.timestamp || previous.updated_at, usage: { ...(previous.usage || {}), ...(event.usage || {}) }, cost: incomingCost ? { ...(incomingCost.status === 'unknown' ? {} : (previous.cost || {})), ...incomingCost } : previous.cost };
     if (!next.cost || !Object.keys(next.cost).length) delete next.cost;
     if (previous.status && event.status && statusRank(event.status) < statusRank(previous.status)) next.status = previous.status;
     next.skills = [...new Set([...(previous.skills || []), ...(event.skills || [])])];
