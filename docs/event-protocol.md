@@ -9,7 +9,8 @@ Usage may include non-negative aggregate token counts (`input_tokens`,
 `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `total_tokens`).
 Cost may include `status` (`actual`, `estimated`, or `unknown`), a non-negative
 `usd` amount, and a bounded `pricing_source`; amounts are accepted only with
-`actual` or `estimated` status.
+`actual` or `estimated` status; unknown or absent amounts remain unknown and
+are never included as zero in aggregate totals.
 
 Supported event types are `orchestration_started`, `work_unit_created`, `work_unit_ready`,
 `worker_dispatched`, `worker_started`, `model_selected`, `work_unit_status_changed`,

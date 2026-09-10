@@ -88,4 +88,6 @@ test('preserves explicit usage and cost without estimating missing values', () =
   assert.deepEqual(result.cost, {status:'actual', usd:0.0123, pricing_source:'provider-table'});
   assert.equal(result.prompt, undefined);
   assert.equal(projectEvent({ event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'legacy', usage:{}, cost:{status:'unknown'} }).cost.status, 'unknown');
+  assert.equal(projectEvent({ event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'legacy', cost:{status:'unknown', usd:1} }).cost?.usd, undefined);
+  assert.equal(projectEvent({ event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'legacy', cost:{usd:1} }).cost?.usd, undefined);
 });
