@@ -42,6 +42,8 @@ function cost(value) {
   if (['actual','estimated','unknown'].includes(value.status)) result.status = value.status;
   if (typeof value.usd === 'number' && Number.isFinite(value.usd) && value.usd >= 0) result.usd = value.usd;
   if (typeof value.pricing_source === 'string') result.pricing_source = value.pricing_source.slice(0, TYPES.string);
+  if ((result.status === 'actual' || result.status === 'estimated') && result.usd === undefined) return undefined;
+  if (result.usd !== undefined && !result.status) return undefined;
   return Object.keys(result).length ? result : undefined;
 }
 

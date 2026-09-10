@@ -5,12 +5,18 @@
 `event_id`, `event_type`, `timestamp`, `orchestration_id`, `work_unit_id`,
 `execution_id`, `agent`, `role`, `skills`, `model`, `provider`,
 `attempt`, `wave`, `status`, `verdict`.
+Usage may include non-negative aggregate token counts (`input_tokens`,
+`output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `total_tokens`).
+Cost may include `status` (`actual`, `estimated`, or `unknown`), a non-negative
+`usd` amount, and a bounded `pricing_source`; amounts are accepted only with
+`actual` or `estimated` status.
 
 Supported event types are `orchestration_started`, `work_unit_created`, `work_unit_ready`,
 `worker_dispatched`, `worker_started`, `model_selected`, `work_unit_status_changed`,
 `worker_escalated`, `evaluation_finalized`, and `orchestration_completed`.
 
-Prompts, transcripts, reasoning, tool arguments/results, credentials, tokens,
+Prompts, transcripts, reasoning, tool arguments/results, credentials, auth
+tokens,
 headers, cookies, and unknown fields are never persisted or sent to the UI.
 Task/objective prose is intentionally excluded from the cross-process event
 contract; the UI identifies work by role, Work Unit ID, status, and metadata.

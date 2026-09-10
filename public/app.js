@@ -5,10 +5,13 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;',
 const currentCards = () => [...cards.values()].filter(x => x.orchestration_id === selectedRun);
 const legacyId = 'legacy';
 const isLegacyWorkUnit = event => Boolean(event.work_unit_id) && !event.orchestration_id && ['work_unit_created','work_unit_ready','worker_dispatched','worker_started','work_unit_status_changed','worker_escalated','evaluation_finalized'].includes(event.event_type);
+const rank = status => ({WAITING:1,READY:2,DISPATCHED:3,RUNNING:4,EVALUATING:5,COMPLETED:6,ACCEPTED:7,ACCEPTED_WITH_CONDITIONS:7,RETURNED:7,REVISION_REQUIRED:7,BLOCKED:7,FAILED:7,CANCELLED:7}[status] || 0);
+function updateRun(event, orchestrationId) { if (!orchestrationId) return; const existing = runs.find(run => run.orchestration_id === orchestrationId); const run = existing || {orchestration_id:orchestrationId, first_timestamp:event.timestamp, last_timestamp:event.timestamp, status:'UNKNOWN', work_unit_count:0}; if (event.timestamp && (!run.first_timestamp || event.timestamp < run.first_timestamp)) run.first_timestamp=event.timestamp; if (event.timestamp && (!run.last_timestamp || event.timestamp > run.last_timestamp)) run.last_timestamp=event.timestamp; if (event.event_type === 'orchestration_started') run.status='RUNNING'; if (event.event_type === 'orchestration_completed') run.status=event.status || 'COMPLETED'; if (!existing) runs.push(run); run.work_unit_count=[...cards.values()].filter(card => card.orchestration_id === orchestrationId).length; runs.sort((a,b)=>(b.last_timestamp||'').localeCompare(a.last_timestamp||'')); }
 function usageReport() {
   const rows = currentCards();
+  const incomplete = rows.some(row => ['actual','estimated'].includes(row.cost?.status) && row.cost?.usd == null);
   const total = rows.reduce((sum, row) => sum + (row.cost?.status === 'actual' || row.cost?.status === 'estimated' ? (row.cost.usd || 0) : 0), 0);
-  document.querySelector('#usage').innerHTML = `<h2>Usage / cost</h2><p>Total USD: <strong>${esc(total.toFixed(6))}</strong> · unknown values are not estimated.</p><div class="usage-table"><div class="usage-row usage-head"><span>Work Unit / model</span><span>Tokens</span><span>Cost</span></div>${rows.map(row => `<div class="usage-row"><span>${esc(row.work_unit_id)} · ${esc(row.model || 'Unknown (legacy)')} · ${esc(row.provider || 'Unknown')}</span><span>${esc(row.usage?.total_tokens ?? 'Unknown')} (in ${esc(row.usage?.input_tokens ?? 'Unknown')} / out ${esc(row.usage?.output_tokens ?? 'Unknown')})</span><span>${esc(row.cost?.status || 'unknown')}${row.cost?.usd != null ? ` · $${esc(row.cost.usd)}` : ''}${row.cost?.pricing_source ? ` · ${esc(row.cost.pricing_source)}` : ''}</span></div>`).join('')}</div>`;
+  document.querySelector('#usage').innerHTML = `<h2>Usage / cost</h2><p>Total USD: <strong>${incomplete ? 'Incomplete' : esc(total.toFixed(6))}</strong> · unknown values are not estimated.</p><div class="usage-table"><div class="usage-row usage-head"><span>Work Unit / model</span><span>Tokens</span><span>Cost</span></div>${rows.map(row => `<div class="usage-row"><span>${esc(row.work_unit_id)} · ${esc(row.model || 'Unknown (legacy)')} · ${esc(row.provider || 'Unknown')}</span><span>${esc(row.usage?.total_tokens ?? 'Unknown')} (in ${esc(row.usage?.input_tokens ?? 'Unknown')} / out ${esc(row.usage?.output_tokens ?? 'Unknown')})</span><span>${esc(row.cost?.status || 'unknown')}${row.cost?.usd != null ? ` · $${esc(row.cost.usd)}` : ''}${row.cost?.pricing_source ? ` · ${esc(row.cost.pricing_source)}` : ''}</span></div>`).join('')}</div>`;
 }
 function renderRuns() {
   const select = document.querySelector('#orchestration');
@@ -29,7 +32,10 @@ function accept(event) {
   const orchestrationId = event.orchestration_id || (isLegacyWorkUnit(event) ? legacyId : undefined);
   if (!orchestrationId || !event.work_unit_id) return;
   const key = `${orchestrationId}:${event.work_unit_id}`;
-  cards.set(key, {...(cards.get(key) || {}), ...event, orchestration_id: orchestrationId, skills:[...new Set([...(cards.get(key)?.skills || []), ...(event.skills || [])])]});
+  const previous = cards.get(key) || {};
+  const next = {...previous, ...event, orchestration_id: orchestrationId, usage:{...(previous.usage || {}), ...(event.usage || {})}, cost:event.cost || previous.cost, skills:[...new Set([...(previous.skills || []), ...(event.skills || [])])]};
+  if (previous.status && event.status && rank(event.status) < rank(previous.status)) next.status = previous.status;
+  cards.set(key, next); updateRun(event, orchestrationId);
   render();
 }
 document.querySelector('#orchestration').addEventListener('change', e => { selectedRun = e.target.value; renderRuns(); render(); });
