@@ -20,3 +20,8 @@ test('installer configures restart-on-failure without enabling login startup', (
   assert.match(installer, /install -m 0755 .*openclaw-workspace/);
   assert.doesNotMatch(installer, /systemctl --user enable/);
 });
+
+test('installer avoids WorkingDirectory for workspace paths containing spaces', () => {
+  assert.doesNotMatch(installer, /^WorkingDirectory=/m);
+  assert.match(installer, /systemd-analyze --user verify/);
+});
