@@ -46,6 +46,15 @@ test('does not materialize uncorrelated planner events as work-unit cards', asyn
   assert.equal(store.snapshot().length, 0);
 });
 
+test('groups legacy work-unit history under Unknown legacy orchestration', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'control-room-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+  await store.append(projectEvent({ event_id:'legacy-created', event_type:'WORK_UNIT_CREATED', work_unit_id:'old-wu', status:'WAITING' }));
+  assert.equal(store.snapshot()[0].orchestration_id, 'legacy');
+  assert.equal(store.orchestrations()[0].orchestration_id, 'legacy');
+  assert.equal(store.snapshot('legacy')[0].model, undefined);
+});
+
 test('keeps identical work-unit ids isolated across orchestrations', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'control-room-'));
   const store = new EventStore(join(dir, 'events.jsonl'));
@@ -54,4 +63,29 @@ test('keeps identical work-unit ids isolated across orchestrations', async () =>
   }
   assert.equal(store.snapshot().length, 2);
   assert.deepEqual(store.snapshot().map(card => card.model).sort(), ['orch-a', 'orch-b']);
+});
+
+test('summarizes orchestration history and isolates work-unit counts', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'control-room-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+  const add = event => store.append(projectEvent(event));
+  await add({ event_id:'old-start', event_type:'ORCHESTRATION_STARTED', orchestration_id:'old', timestamp:'2026-01-01T00:00:00Z' });
+  await add({ event_id:'old-card', event_type:'WORK_UNIT_CREATED', orchestration_id:'old', work_unit_id:'old-wu', status:'WAITING' });
+  await add({ event_id:'new-start', event_type:'ORCHESTRATION_STARTED', orchestration_id:'new', timestamp:'2026-02-01T00:00:00Z' });
+  await add({ event_id:'new-a', event_type:'WORK_UNIT_CREATED', orchestration_id:'new', work_unit_id:'a', status:'WAITING' });
+  await add({ event_id:'new-b', event_type:'WORK_UNIT_CREATED', orchestration_id:'new', work_unit_id:'b', status:'WAITING' });
+  const runs = store.orchestrations();
+  assert.equal(runs[0].orchestration_id, 'new');
+  assert.equal(runs[0].work_unit_count, 2);
+  assert.equal(store.snapshot('new').length, 2);
+  assert.equal(store.snapshot('old').length, 1);
+  assert.equal(store.snapshot('old')[0].model, undefined);
+});
+
+test('preserves explicit usage and cost without estimating missing values', () => {
+  const result = projectEvent({ event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'wu', usage:{input_tokens:10, output_tokens:5, total_tokens:15, secret:'drop'}, cost:{status:'actual', usd:0.0123, pricing_source:'provider-table'}, prompt:'drop' });
+  assert.deepEqual(result.usage, {input_tokens:10, output_tokens:5, total_tokens:15});
+  assert.deepEqual(result.cost, {status:'actual', usd:0.0123, pricing_source:'provider-table'});
+  assert.equal(result.prompt, undefined);
+  assert.equal(projectEvent({ event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'legacy', usage:{}, cost:{status:'unknown'} }).cost.status, 'unknown');
 });

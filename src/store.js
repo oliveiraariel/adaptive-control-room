@@ -9,7 +9,22 @@ export class EventStore {
       for (const line of lines) { try { const event = JSON.parse(line); if (!this.ids.has(event.event_id)) { this.ids.add(event.event_id); this.events.push(event); this.#apply(event); } } catch {} }
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
-  snapshot() { return [...this.current.values()]; }
+  snapshot(orchestrationId) { return [...this.current.values()].filter(card => !orchestrationId || card.orchestration_id === orchestrationId); }
+  orchestrations() {
+    const runs = new Map();
+    for (const event of this.events) {
+      const orchestrationId = event.orchestration_id || (isLegacyWorkUnit(event) ? LEGACY_ID : undefined);
+      if (!orchestrationId) continue;
+      const run = runs.get(orchestrationId) || { orchestration_id: orchestrationId, first_timestamp: event.timestamp, last_timestamp: event.timestamp, status: 'UNKNOWN', work_unit_count: 0 };
+      if (event.timestamp && event.timestamp < run.first_timestamp) run.first_timestamp = event.timestamp;
+      if (event.timestamp && event.timestamp > run.last_timestamp) run.last_timestamp = event.timestamp;
+      if (event.event_type === 'orchestration_started') run.status = 'RUNNING';
+      if (event.event_type === 'orchestration_completed') run.status = event.status || 'COMPLETED';
+      runs.set(orchestrationId, run);
+    }
+    for (const card of this.current.values()) { const run = runs.get(card.orchestration_id); if (run) run.work_unit_count += 1; }
+    return [...runs.values()].sort((a, b) => b.last_timestamp.localeCompare(a.last_timestamp));
+  }
   async append(event) {
     if (this.ids.has(event.event_id)) return false;
     await mkdir(dirname(this.path), { recursive: true });
@@ -17,13 +32,16 @@ export class EventStore {
     this.ids.add(event.event_id); this.events.push(event); this.#apply(event); return true;
   }
   #apply(event) {
-    if (!event.orchestration_id || !event.work_unit_id) return;
-    const key = `${event.orchestration_id}:${event.work_unit_id}`;
+    const orchestrationId = event.orchestration_id || (isLegacyWorkUnit(event) ? LEGACY_ID : undefined);
+    if (!orchestrationId || !event.work_unit_id) return;
+    const key = `${orchestrationId}:${event.work_unit_id}`;
     const previous = this.current.get(key) || {};
-    const next = { ...previous, ...event };
+    const next = { ...previous, ...event, orchestration_id: orchestrationId, usage: { ...(previous.usage || {}), ...(event.usage || {}) }, cost: event.cost || previous.cost };
     if (previous.status && event.status && statusRank(event.status) < statusRank(previous.status)) next.status = previous.status;
     next.skills = [...new Set([...(previous.skills || []), ...(event.skills || [])])];
     this.current.set(key, next);
   }
 }
+export const LEGACY_ID = 'legacy';
+const isLegacyWorkUnit = event => Boolean(event.work_unit_id) && !event.orchestration_id && ['work_unit_created','work_unit_ready','worker_dispatched','worker_started','work_unit_status_changed','worker_escalated','evaluation_finalized'].includes(event.event_type);
 const statusRank = status => ({WAITING:1, READY:2, DISPATCHED:3, RUNNING:4, EVALUATING:5, COMPLETED:6, ACCEPTED:7, ACCEPTED_WITH_CONDITIONS:7, RETURNED:7, REVISION_REQUIRED:7, BLOCKED:7, FAILED:7, CANCELLED:7}[status] || 0);
