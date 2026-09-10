@@ -18,8 +18,8 @@ export class EventStore {
       const run = runs.get(orchestrationId) || { orchestration_id: orchestrationId, first_timestamp: event.timestamp, last_timestamp: event.timestamp, status: 'UNKNOWN', work_unit_count: 0 };
       if (event.timestamp && event.timestamp < run.first_timestamp) run.first_timestamp = event.timestamp;
       if (event.timestamp && event.timestamp > run.last_timestamp) run.last_timestamp = event.timestamp;
-      if (event.event_type === 'orchestration_started' && !['COMPLETED','FAILED','CANCELLED','BLOCKED'].includes(run.status)) run.status = 'RUNNING';
-      if (event.event_type === 'orchestration_completed') run.status = event.status || 'COMPLETED';
+      if (event.event_type === 'orchestration_started' && !isTerminal(run.status)) run.status = 'RUNNING';
+      if (event.event_type === 'orchestration_completed' && (!isTerminal(run.status) || statusRank(event.status) > statusRank(run.status))) run.status = event.status || 'COMPLETED';
       runs.set(orchestrationId, run);
     }
     for (const card of this.current.values()) { const run = runs.get(card.orchestration_id); if (run) run.work_unit_count += 1; }
@@ -47,3 +47,4 @@ export class EventStore {
 export const LEGACY_ID = 'legacy';
 const isLegacyWorkUnit = event => Boolean(event.work_unit_id) && !event.orchestration_id && ['work_unit_created','work_unit_ready','worker_dispatched','worker_started','work_unit_status_changed','worker_escalated','evaluation_finalized'].includes(event.event_type);
 const statusRank = status => ({WAITING:1, READY:2, DISPATCHED:3, RUNNING:4, EVALUATING:5, COMPLETED:6, ACCEPTED:7, ACCEPTED_WITH_CONDITIONS:7, RETURNED:7, REVISION_REQUIRED:7, BLOCKED:7, FAILED:7, CANCELLED:7}[status] || 0);
+const isTerminal = status => ['COMPLETED','ACCEPTED','ACCEPTED_WITH_CONDITIONS','RETURNED','REVISION_REQUIRED','BLOCKED','FAILED','CANCELLED'].includes(status);
