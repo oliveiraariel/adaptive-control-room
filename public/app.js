@@ -34,9 +34,11 @@ function accept(event) {
   if (!orchestrationId || !event.work_unit_id) { renderRuns(); render(); return; }
   const key = `${orchestrationId}:${event.work_unit_id}`;
   const previous = cards.get(key) || {};
-  const next = {...previous, ...event, orchestration_id: orchestrationId, usage:{...(previous.usage || {}), ...(event.usage || {})}, cost:event.cost || previous.cost, skills:[...new Set([...(previous.skills || []), ...(event.skills || [])])]};
+  const next = {...previous, ...event, orchestration_id: orchestrationId, usage:{...(previous.usage || {}), ...(event.usage || {})}, cost:{...(previous.cost || {}), ...(event.cost || {})}, skills:[...new Set([...(previous.skills || []), ...(event.skills || [])])]};
+  if (!Object.keys(next.cost).length) delete next.cost;
   if (previous.status && event.status && rank(event.status) < rank(previous.status)) next.status = previous.status;
   cards.set(key, next); updateRun(event, orchestrationId);
+  if (!selectedRun) selectedRun = orchestrationId;
   renderRuns(); render();
 }
 document.querySelector('#orchestration').addEventListener('change', e => { selectedRun = e.target.value; renderRuns(); render(); });

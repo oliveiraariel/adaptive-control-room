@@ -91,3 +91,11 @@ test('preserves explicit usage and cost without estimating missing values', () =
   assert.equal(projectEvent({ event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'legacy', cost:{status:'unknown', usd:1} }).cost?.usd, undefined);
   assert.equal(projectEvent({ event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'legacy', cost:{usd:1} }).cost?.usd, undefined);
 });
+
+test('merges partial cost updates without erasing known fields', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'control-room-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+  await store.append(projectEvent({ event_id:'cost-a', event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'wu', cost:{status:'actual', usd:1} }));
+  await store.append(projectEvent({ event_id:'cost-b', event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'wu', cost:{pricing_source:'revised-table'} }));
+  assert.deepEqual(store.snapshot()[0].cost, {status:'actual', usd:1, pricing_source:'revised-table'});
+});
