@@ -82,6 +82,20 @@ test('summarizes orchestration history and isolates work-unit counts', async () 
   assert.equal(store.snapshot('old')[0].model, undefined);
 });
 
+test('groups work units under agents and reconstructs them after reload', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'acr-agents-'));
+  const path = join(dir, 'events.jsonl');
+  const first = new EventStore(path);
+  await first.append(projectEvent({ event_id:'agent-a', event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'wu-a', agent:'planner', role:'Planner', status:'COMPLETED' }));
+  await first.append(projectEvent({ event_id:'agent-b', event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'wu-b', agent:'planner', role:'Planner', status:'ACCEPTED' }));
+  const second = new EventStore(path);
+  await second.load();
+  const agents = second.agents('orch');
+  assert.equal(agents.length, 1);
+  assert.equal(agents[0].agent_id, 'planner');
+  assert.equal(agents[0].work_unit_count, 2);
+});
+
 test('preserves explicit usage and cost without estimating missing values', () => {
   const result = projectEvent({ event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'wu', usage:{input_tokens:10, output_tokens:5, total_tokens:15, secret:'drop'}, cost:{status:'actual', usd:0.0123, pricing_source:'provider-table'}, prompt:'drop' });
   assert.deepEqual(result.usage, {input_tokens:10, output_tokens:5, total_tokens:15});

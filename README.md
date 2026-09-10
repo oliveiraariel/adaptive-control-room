@@ -7,7 +7,10 @@ Private Phase 1 observability MVP for Adaptive AI Orchestrator executions.
 The MVP provides a local, allowlisted structured-event ingestion seam,
 append-only persistence, snapshot retrieval, and SSE updates. Adaptive now
 publishes safe lifecycle/model events to JSONL when configured with
-`ADAPTIVE_OBSERVABILITY_LOG`; the Control Room tails that file.
+`ADAPTIVE_OBSERVABILITY_LOG`; the Control Room tails that file. The canonical
+application store is `data/events.jsonl`, and the default Adaptive source is
+`data/adaptive-events.jsonl`; both survive browser refresh, server restart, and
+reopening the page. Temporary files are for isolated tests only.
 
 ## Run
 
@@ -19,12 +22,13 @@ npm start
 For real Adaptive observation, use the same log path for both processes:
 
 ```bash
-ADAPTIVE_OBSERVABILITY_LOG=/tmp/adaptive-events.jsonl npm start
+ADAPTIVE_OBSERVABILITY_LOG=data/adaptive-events.jsonl npm start
 ADAPTIVE_OBSERVABILITY_LOG=/tmp/adaptive-events.jsonl adaptive-orchestrator orchestrate --objective "..."
 ```
 
 Use `CONTROL_ROOM_EVENTS=/tmp/control-room.jsonl` for an isolated validation
-store without changing the default local history.
+store without changing the default local history. The main panel is organized
+by Agents; each Agent contains its Work Units.
 
 Events can also be posted to `POST /api/events` as JSON. Only documented
 operational fields are retained; unknown fields and sensitive content are

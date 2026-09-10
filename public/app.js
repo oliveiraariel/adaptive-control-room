@@ -23,10 +23,12 @@ function renderRuns() {
 }
 function render() {
   const values = currentCards();
-  document.querySelector('#workers').textContent = values.length;
+  const agents = new Map();
+  values.forEach(work => { const id = work.agent || work.role || `agent:${work.work_unit_id}`; const agent = agents.get(id) || {id, work:[]}; agent.work.push(work); agents.set(id, agent); });
+  document.querySelector('#workers').textContent = agents.size;
   document.querySelector('#running').textContent = values.filter(x => ['RUNNING','DISPATCHED','EVALUATING'].includes(x.status)).length;
   document.querySelector('#completed').textContent = values.filter(x => ['COMPLETED','ACCEPTED','ACCEPTED_WITH_CONDITIONS'].includes(x.status)).length;
-  document.querySelector('#cards').innerHTML = values.length ? values.map(x => `<article class="card"><div class="top"><h2>${esc(x.role || x.agent || x.work_unit_id || 'Worker')}</h2><span class="badge">${esc(x.status || x.event_type)}</span></div><p>Work Unit · ${esc(x.work_unit_id)}</p><dl><dt>Model</dt><dd>${esc(x.model || 'Unknown (legacy)')}${x.provider ? ` · ${esc(x.provider)}` : ''}</dd><dt>Attempt / Wave</dt><dd>${esc(x.attempt ?? 'Unknown (legacy)')} / ${esc(x.wave ?? 'Unknown (legacy)')}</dd><dt>Skills</dt><dd>${esc((x.skills || []).length ? x.skills.join(', ') : 'Unknown (legacy)')}</dd><dt>Verdict</dt><dd>${esc(x.verdict || 'Unknown')}</dd></dl></article>`).join('') : '<p class="empty">No Work Units in this orchestration.</p>';
+  document.querySelector('#cards').innerHTML = agents.size ? [...agents.values()].map(agent => `<article class="card agent-card"><div class="top"><h2>${esc(agent.id)}</h2><span class="badge">${agent.work.length} work units</span></div>${agent.work.map(x => `<section class="work-unit"><p><strong>Work Unit</strong> · ${esc(x.work_unit_id)} <span class="badge">${esc(x.status || x.event_type)}</span></p><dl><dt>Model</dt><dd>${esc(x.model || 'Unknown (legacy)')}${x.provider ? ` · ${esc(x.provider)}` : ''}</dd><dt>Attempt / Wave</dt><dd>${esc(x.attempt ?? 'Unknown (legacy)')} / ${esc(x.wave ?? 'Unknown (legacy)')}</dd><dt>Skills</dt><dd>${esc((x.skills || []).length ? x.skills.join(', ') : 'Unknown (legacy)')}</dd><dt>Verdict</dt><dd>${esc(x.verdict || 'Unknown')}</dd></dl></section>`).join('')}</article>`).join('') : '<p class="empty">No Agents in this orchestration.</p>';
   usageReport();
 }
 function accept(event) {

@@ -6,9 +6,10 @@ import { EventStore } from './store.js';
 import { projectEvent } from './events.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const store = new EventStore(process.env.CONTROL_ROOM_EVENTS || join(root, 'data/events.jsonl'));
+const canonicalStorePath = process.env.CONTROL_ROOM_EVENTS || join(root, 'data/events.jsonl');
+const store = new EventStore(canonicalStorePath);
 const clients = new Set();
-const sourcePath = process.env.ADAPTIVE_OBSERVABILITY_LOG;
+const sourcePath = process.env.ADAPTIVE_OBSERVABILITY_LOG || join(root, 'data/adaptive-events.jsonl');
 let sourceOffset = 0;
 const send = (res, event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
 const json = (res, code, body) => { res.writeHead(code, {'content-type':'application/json'}); res.end(JSON.stringify(body)); };
@@ -16,8 +17,8 @@ function body(req) { return new Promise((resolve, reject) => { let data=''; req.
 
 const server = createServer(async (req, res) => {
   try {
-    if (req.method === 'GET' && req.url === '/api/health') return json(res, 200, {ok:true, events:store.events.length});
-    if (req.method === 'GET' && req.url === '/api/snapshot') return json(res, 200, {events:store.snapshot(), orchestrations:store.orchestrations()});
+    if (req.method === 'GET' && (req.url === '/api/health' || req.url === '/health')) return json(res, 200, {ok:true, events:store.events.length, store:canonicalStorePath, source:sourcePath});
+    if (req.method === 'GET' && req.url === '/api/snapshot') return json(res, 200, {events:store.snapshot(), orchestrations:store.orchestrations(), agents:store.agents()});
     if (req.method === 'GET' && req.url === '/api/events/stream') {
       res.writeHead(200, {'content-type':'text/event-stream','cache-control':'no-cache','connection':'keep-alive'});
       res.write(': connected\n\n'); for (const event of store.events) send(res, event); clients.add(res); req.on('close', () => clients.delete(res)); return;

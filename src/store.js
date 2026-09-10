@@ -25,6 +25,17 @@ export class EventStore {
     for (const card of this.current.values()) { const run = runs.get(card.orchestration_id); if (run) run.work_unit_count += 1; }
     return [...runs.values()].sort((a, b) => b.last_timestamp.localeCompare(a.last_timestamp));
   }
+  agents(orchestrationId) {
+    const agents = new Map();
+    for (const card of this.snapshot(orchestrationId)) {
+      const agentId = card.agent || card.role || `agent:${card.work_unit_id}`;
+      const key = `${card.orchestration_id}:${agentId}`;
+      const agent = agents.get(key) || { orchestration_id: card.orchestration_id, agent_id: agentId, name: agentId, work_units: [] };
+      agent.work_units.push(card);
+      agents.set(key, agent);
+    }
+    return [...agents.values()].map(agent => ({...agent, work_unit_count: agent.work_units.length}));
+  }
   async append(event) {
     if (this.ids.has(event.event_id)) return false;
     await mkdir(dirname(this.path), { recursive: true });
