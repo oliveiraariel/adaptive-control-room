@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { projectEvent } from '../src/events.js';
-import { EventStore } from '../src/store.js';
+import { EventStore, FINAL_STATUSES, deriveFinalStatus } from '../src/store.js';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -77,6 +77,7 @@ test('summarizes orchestration history and isolates work-unit counts', async () 
   const runs = store.orchestrations();
   assert.equal(runs[0].orchestration_id, 'new');
   assert.equal(runs[0].work_unit_count, 2);
+  assert.equal(runs[0].final_status, FINAL_STATUSES.IN_PROGRESS);
   assert.equal(store.snapshot('new').length, 2);
   assert.equal(store.snapshot('old').length, 1);
   assert.equal(store.snapshot('old')[0].model, undefined);
@@ -112,4 +113,40 @@ test('merges partial cost updates without erasing known fields', async () => {
   await store.append(projectEvent({ event_id:'cost-a', event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'wu', cost:{status:'actual', usd:1} }));
   await store.append(projectEvent({ event_id:'cost-b', event_type:'WORK_UNIT_STATUS_CHANGED', orchestration_id:'orch', work_unit_id:'wu', cost:{pricing_source:'revised-table'} }));
   assert.deepEqual(store.snapshot()[0].cost, {status:'actual', usd:1, pricing_source:'revised-table'});
+});
+
+test('maps returned work to an explicit non-final revision status', () => {
+  assert.deepEqual(
+    deriveFinalStatus('RETURNED', [{ status: 'REVISION_REQUIRED', verdict: 'RETURNED' }]),
+    { status: FINAL_STATUSES.REVISION_REQUIRED, source: 'orchestration' }
+  );
+});
+
+test('maps accepted terminal work to explicit success', () => {
+  assert.deepEqual(
+    deriveFinalStatus('ACCEPTED', [{ status: 'COMPLETED', verdict: 'ACCEPTED' }]),
+    { status: FINAL_STATUSES.SUCCEEDED, source: 'orchestration' }
+  );
+});
+
+test('latest orchestration completion replaces an earlier returned terminal status', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'control-room-final-status-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+  await store.append(projectEvent({ event_id:'start', event_type:'ORCHESTRATION_STARTED', orchestration_id:'orch', timestamp:'2026-09-17T10:00:00Z' }));
+  await store.append(projectEvent({ event_id:'returned', event_type:'ORCHESTRATION_COMPLETED', orchestration_id:'orch', timestamp:'2026-09-17T10:05:00Z', status:'RETURNED', verdict:'RETURNED' }));
+  await store.append(projectEvent({ event_id:'accepted', event_type:'ORCHESTRATION_COMPLETED', orchestration_id:'orch', timestamp:'2026-09-17T10:10:00Z', status:'ACCEPTED', verdict:'ACCEPTED' }));
+  const run = store.orchestrations()[0];
+  assert.equal(run.status, 'ACCEPTED');
+  assert.equal(run.final_status, FINAL_STATUSES.SUCCEEDED);
+  assert.equal(run.status_updated_at, '2026-09-17T10:10:00Z');
+});
+
+test('older terminal events cannot overwrite a newer final decision', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'control-room-final-order-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+  await store.append(projectEvent({ event_id:'accepted', event_type:'ORCHESTRATION_COMPLETED', orchestration_id:'orch', timestamp:'2026-09-17T10:10:00Z', status:'ACCEPTED' }));
+  await store.append(projectEvent({ event_id:'stale-returned', event_type:'ORCHESTRATION_COMPLETED', orchestration_id:'orch', timestamp:'2026-09-17T10:05:00Z', status:'RETURNED' }));
+  const run = store.orchestrations()[0];
+  assert.equal(run.status, 'ACCEPTED');
+  assert.equal(run.final_status, FINAL_STATUSES.SUCCEEDED);
 });
