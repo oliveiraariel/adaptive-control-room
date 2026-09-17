@@ -15,6 +15,7 @@ const LIVENESS_STATES = new Set([
   'OBSERVATION_UNAVAILABLE'
 ]);
 const CONTROLLER_STATES = new Set(['ACTIVE','TERMINAL']);
+const WORKER_LIVENESS_EVENTS = new Set(['worker_heartbeat','worker_observer_pulse','worker_liveness_timeout']);
 const TYPES = { string: 300, short: 120, list: 12 };
 const text = (v, max) => typeof v === 'string' ? v.slice(0, max) : undefined;
 const finiteNumber = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
@@ -23,6 +24,7 @@ export function projectEvent(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('event must be an object');
   const eventType = typeof input.event_type === 'string' ? input.event_type.toLowerCase() : '';
   if (!EVENT_TYPES.has(eventType)) throw new Error('unsupported event_type');
+  const workerLivenessEvent = WORKER_LIVENESS_EVENTS.has(eventType);
   const event = {
     event_id: text(input.event_id, TYPES.short) || crypto.randomUUID(),
     event_type: eventType,
@@ -35,11 +37,11 @@ export function projectEvent(input) {
     model: text(input.model, TYPES.short),
     provider: text(input.provider, TYPES.short), attempt: Number.isInteger(input.attempt) ? input.attempt : undefined,
     wave: Number.isInteger(input.wave) ? input.wave : undefined,
-    status: STATUSES.has(input.status) ? input.status : undefined,
+    status: !workerLivenessEvent && STATUSES.has(input.status) ? input.status : undefined,
     runtime_status: text(input.runtime_status, TYPES.short),
     verdict: text(input.verdict, TYPES.short),
     skills: Array.isArray(input.skills) ? input.skills.filter(x => typeof x === 'string').slice(0, TYPES.list).map(x => x.slice(0, TYPES.short)) : [],
-    liveness_state: LIVENESS_STATES.has(input.status) && ['worker_heartbeat','worker_observer_pulse','worker_liveness_timeout'].includes(eventType) ? input.status : undefined,
+    liveness_state: workerLivenessEvent && LIVENESS_STATES.has(input.status) ? input.status : undefined,
     controller_state: CONTROLLER_STATES.has(input.controller_state) ? input.controller_state : undefined,
     heartbeat_sequence: Number.isInteger(input.heartbeat_sequence) && input.heartbeat_sequence >= 0 ? input.heartbeat_sequence : undefined,
     last_heartbeat_at: finiteNumber(input.last_heartbeat_at) ?? text(input.last_heartbeat_at, TYPES.short),
