@@ -12,14 +12,42 @@ export class EventStore {
   snapshot(orchestrationId) { return [...this.current.values()].filter(card => !orchestrationId || card.orchestration_id === orchestrationId); }
   orchestrations() {
     const runs = new Map();
+    let eventOrder = 0;
     for (const event of this.events) {
+      eventOrder += 1;
       const orchestrationId = event.orchestration_id || (isLegacyWorkUnit(event) ? LEGACY_ID : undefined);
       if (!orchestrationId) continue;
-      const run = runs.get(orchestrationId) || { orchestration_id: orchestrationId, first_timestamp: event.timestamp, last_timestamp: event.timestamp, status: 'UNKNOWN', status_updated_at: undefined, work_unit_count: 0 };
+      const run = runs.get(orchestrationId) || {
+        orchestration_id: orchestrationId,
+        first_timestamp: event.timestamp,
+        last_timestamp: event.timestamp,
+        status: 'UNKNOWN',
+        status_updated_at: undefined,
+        work_unit_count: 0,
+        controller_state: undefined,
+        last_heartbeat_at: undefined,
+        heartbeat_sequence: undefined,
+        heartbeat_terminal: false,
+        _last_event_order: eventOrder,
+      };
       if (event.timestamp && (!run.first_timestamp || event.timestamp < run.first_timestamp)) run.first_timestamp = event.timestamp;
       if (event.timestamp && (!run.last_timestamp || event.timestamp > run.last_timestamp)) run.last_timestamp = event.timestamp;
+      run._last_event_order = eventOrder;
       if (event.event_type === 'orchestration_started' && !isTerminal(run.status)) {
         run.status = 'RUNNING';
+        run.status_updated_at = event.timestamp || run.status_updated_at;
+      }
+      if (event.event_type === 'orchestration_heartbeat') {
+        const heartbeatAt = event.last_heartbeat_at ?? event.timestamp;
+        if (isLaterHeartbeat(heartbeatAt, run.last_heartbeat_at)) {
+          run.controller_state = event.controller_state || run.controller_state;
+          run.last_heartbeat_at = heartbeatAt;
+          run.heartbeat_sequence = event.heartbeat_sequence ?? run.heartbeat_sequence;
+          run.heartbeat_terminal = event.terminal === true || run.controller_state === 'TERMINAL';
+        }
+      }
+      if (event.event_type === 'orchestration_terminalized' && isLaterOrSame(event.timestamp, run.status_updated_at)) {
+        run.status = event.status || 'BLOCKED';
         run.status_updated_at = event.timestamp || run.status_updated_at;
       }
       if (event.event_type === 'orchestration_completed' && isLaterOrSame(event.timestamp, run.status_updated_at)) {
@@ -31,11 +59,17 @@ export class EventStore {
     for (const run of runs.values()) {
       const cards = this.snapshot(run.orchestration_id);
       run.work_unit_count = cards.length;
-      const final = deriveFinalStatus(run.status, cards);
+      run.liveness = deriveRunLiveness(run);
+      const final = deriveFinalStatus(run.status, cards, run.liveness);
       run.final_status = final.status;
       run.final_status_source = final.source;
     }
-    return [...runs.values()].sort((a, b) => (b.last_timestamp || '').localeCompare(a.last_timestamp || ''));
+    const ordered = [...runs.values()].sort((a, b) => {
+      const byTimestamp = (b.last_timestamp || '').localeCompare(a.last_timestamp || '');
+      return byTimestamp || b._last_event_order - a._last_event_order;
+    });
+    for (const run of ordered) delete run._last_event_order;
+    return ordered;
   }
   agents(orchestrationId) {
     const agents = new Map();
@@ -72,28 +106,63 @@ export const LEGACY_ID = 'legacy';
 export const FINAL_STATUSES = Object.freeze({
   IN_PROGRESS: 'IN_PROGRESS',
   SUCCEEDED: 'SUCCEEDED',
+  PARTIAL: 'PARTIAL',
   REVISION_REQUIRED: 'REVISION_REQUIRED',
+  STALE: 'STALE',
   BLOCKED: 'BLOCKED',
   FAILED: 'FAILED',
   CANCELLED: 'CANCELLED',
   UNKNOWN: 'UNKNOWN'
 });
 
-const isLegacyWorkUnit = event => Boolean(event.work_unit_id) && !event.orchestration_id && ['work_unit_created','work_unit_ready','worker_dispatched','worker_started','work_unit_status_changed','worker_escalated','evaluation_finalized'].includes(event.event_type);
-const statusRank = status => ({WAITING:1, READY:2, DISPATCHED:3, RUNNING:4, EVALUATING:5, COMPLETED:6, ACCEPTED:7, ACCEPTED_WITH_CONDITIONS:7, RETURNED:7, REVISION_REQUIRED:7, BLOCKED:7, FAILED:7, CANCELLED:7}[status] || 0);
-const isTerminal = status => ['COMPLETED','ACCEPTED','ACCEPTED_WITH_CONDITIONS','RETURNED','REVISION_REQUIRED','BLOCKED','FAILED','CANCELLED'].includes(status);
-const isLaterOrSame = (incoming, current) => !current || !incoming || incoming >= current;
+export const RUN_LIVENESS = Object.freeze({
+  LIVE: 'LIVE',
+  STALE: 'STALE',
+  TERMINAL: 'TERMINAL',
+  UNKNOWN: 'UNKNOWN'
+});
 
-export function deriveFinalStatus(orchestrationStatus, cards = []) {
+const DEFAULT_STALE_AFTER_MS = 45_000;
+const isLegacyWorkUnit = event => Boolean(event.work_unit_id) && !event.orchestration_id && ['work_unit_created','work_unit_ready','worker_dispatched','worker_started','work_unit_status_changed','worker_escalated','evaluation_finalized'].includes(event.event_type);
+const statusRank = status => ({WAITING:1, READY:2, DISPATCHED:3, RUNNING:4, EVALUATING:5, COMPLETED:6, ACCEPTED:7, ACCEPTED_WITH_CONDITIONS:7, RETURNED:7, REVISION_REQUIRED:7, RECOVERY_REQUIRED:7, BLOCKED:7, FAILED:7, CANCELLED:7, PARTIAL:7}[status] || 0);
+const isTerminal = status => ['COMPLETED','ACCEPTED','ACCEPTED_WITH_CONDITIONS','RETURNED','REVISION_REQUIRED','RECOVERY_REQUIRED','BLOCKED','FAILED','CANCELLED','PARTIAL'].includes(status);
+const isLaterOrSame = (incoming, current) => !current || !incoming || incoming >= current;
+const heartbeatMillis = value => {
+  if (typeof value === 'number' && Number.isFinite(value)) return value < 1_000_000_000_000 ? value * 1000 : value;
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+};
+const isLaterHeartbeat = (incoming, current) => {
+  const incomingMs = heartbeatMillis(incoming);
+  const currentMs = heartbeatMillis(current);
+  if (incomingMs === undefined) return current === undefined;
+  return currentMs === undefined || incomingMs >= currentMs;
+};
+
+export function deriveRunLiveness(run, nowMs = Date.now(), staleAfterMs = DEFAULT_STALE_AFTER_MS) {
+  if (isTerminal(run.status) || run.controller_state === 'TERMINAL' || run.heartbeat_terminal === true) return RUN_LIVENESS.TERMINAL;
+  if (run.controller_state !== 'ACTIVE' || run.last_heartbeat_at == null) return RUN_LIVENESS.UNKNOWN;
+  const heartbeatMs = heartbeatMillis(run.last_heartbeat_at);
+  if (heartbeatMs === undefined) return RUN_LIVENESS.UNKNOWN;
+  return nowMs - heartbeatMs <= staleAfterMs ? RUN_LIVENESS.LIVE : RUN_LIVENESS.STALE;
+}
+
+export function deriveFinalStatus(orchestrationStatus, cards = [], liveness = RUN_LIVENESS.UNKNOWN) {
   if (['COMPLETED', 'ACCEPTED'].includes(orchestrationStatus)) return { status: FINAL_STATUSES.SUCCEEDED, source: 'orchestration' };
-  if (['ACCEPTED_WITH_CONDITIONS', 'RETURNED', 'REVISION_REQUIRED'].includes(orchestrationStatus)) return { status: FINAL_STATUSES.REVISION_REQUIRED, source: 'orchestration' };
+  if (orchestrationStatus === 'PARTIAL') return { status: FINAL_STATUSES.PARTIAL, source: 'orchestration' };
+  if (['ACCEPTED_WITH_CONDITIONS', 'RETURNED', 'REVISION_REQUIRED', 'RECOVERY_REQUIRED'].includes(orchestrationStatus)) return { status: FINAL_STATUSES.REVISION_REQUIRED, source: 'orchestration' };
   if (orchestrationStatus === 'BLOCKED') return { status: FINAL_STATUSES.BLOCKED, source: 'orchestration' };
   if (orchestrationStatus === 'FAILED') return { status: FINAL_STATUSES.FAILED, source: 'orchestration' };
   if (orchestrationStatus === 'CANCELLED') return { status: FINAL_STATUSES.CANCELLED, source: 'orchestration' };
+  if (liveness === RUN_LIVENESS.STALE) return { status: FINAL_STATUSES.STALE, source: 'controller-heartbeat' };
+  if (liveness === RUN_LIVENESS.LIVE) return { status: FINAL_STATUSES.IN_PROGRESS, source: 'controller-heartbeat' };
 
   const statuses = cards.map(card => card.status).filter(Boolean);
   if (statuses.some(status => ['RUNNING', 'DISPATCHED', 'EVALUATING', 'READY', 'WAITING'].includes(status))) return { status: FINAL_STATUSES.IN_PROGRESS, source: 'work-units' };
-  if (statuses.some(status => ['RETURNED', 'REVISION_REQUIRED', 'ACCEPTED_WITH_CONDITIONS'].includes(status))) return { status: FINAL_STATUSES.REVISION_REQUIRED, source: 'work-units' };
+  if (statuses.some(status => ['RETURNED', 'REVISION_REQUIRED', 'RECOVERY_REQUIRED', 'ACCEPTED_WITH_CONDITIONS'].includes(status))) return { status: FINAL_STATUSES.REVISION_REQUIRED, source: 'work-units' };
   if (statuses.some(status => status === 'BLOCKED')) return { status: FINAL_STATUSES.BLOCKED, source: 'work-units' };
   if (statuses.some(status => status === 'FAILED')) return { status: FINAL_STATUSES.FAILED, source: 'work-units' };
   if (statuses.some(status => status === 'CANCELLED')) return { status: FINAL_STATUSES.CANCELLED, source: 'work-units' };
