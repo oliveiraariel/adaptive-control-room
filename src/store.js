@@ -12,7 +12,9 @@ export class EventStore {
   snapshot(orchestrationId) { return [...this.current.values()].filter(card => !orchestrationId || card.orchestration_id === orchestrationId); }
   orchestrations() {
     const runs = new Map();
+    let eventOrder = 0;
     for (const event of this.events) {
+      eventOrder += 1;
       const orchestrationId = event.orchestration_id || (isLegacyWorkUnit(event) ? LEGACY_ID : undefined);
       if (!orchestrationId) continue;
       const run = runs.get(orchestrationId) || {
@@ -26,9 +28,11 @@ export class EventStore {
         last_heartbeat_at: undefined,
         heartbeat_sequence: undefined,
         heartbeat_terminal: false,
+        _last_event_order: eventOrder,
       };
       if (event.timestamp && (!run.first_timestamp || event.timestamp < run.first_timestamp)) run.first_timestamp = event.timestamp;
       if (event.timestamp && (!run.last_timestamp || event.timestamp > run.last_timestamp)) run.last_timestamp = event.timestamp;
+      run._last_event_order = eventOrder;
       if (event.event_type === 'orchestration_started' && !isTerminal(run.status)) {
         run.status = 'RUNNING';
         run.status_updated_at = event.timestamp || run.status_updated_at;
@@ -60,7 +64,12 @@ export class EventStore {
       run.final_status = final.status;
       run.final_status_source = final.source;
     }
-    return [...runs.values()].sort((a, b) => (b.last_timestamp || '').localeCompare(a.last_timestamp || ''));
+    const ordered = [...runs.values()].sort((a, b) => {
+      const byTimestamp = (b.last_timestamp || '').localeCompare(a.last_timestamp || '');
+      return byTimestamp || b._last_event_order - a._last_event_order;
+    });
+    for (const run of ordered) delete run._last_event_order;
+    return ordered;
   }
   agents(orchestrationId) {
     const agents = new Map();
