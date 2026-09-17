@@ -71,6 +71,34 @@ ensure_control_room() {
   wait_for_control_room
 }
 
+restart_control_room() {
+  # Stop the managed unit first. If port 8787 is still healthy afterwards,
+  # another unmanaged Control Room instance owns the port. Do not enter an
+  # auto-restart loop or kill an unrelated process implicitly.
+  systemctl --user stop "$SERVICE_NAME" || true
+
+  if control_room_is_healthy; then
+    cat >&2 <<EOF
+Erro: já existe um Adaptive Control Room respondendo em $CONTROL_ROOM_URL,
+mas ele não é o serviço systemd gerenciado por '$SERVICE_NAME'.
+
+Provavelmente existe uma instância antiga iniciada manualmente (por exemplo,
+'npm start') ocupando a porta 8787. O launcher não encerrará esse processo
+automaticamente.
+
+Identifique o processo com:
+  ss -ltnp '( sport = :8787 )'
+
+Depois encerre somente a instância antiga confirmada e execute novamente:
+  openclaw-workspace restart
+EOF
+    return 1
+  fi
+
+  systemctl --user start "$SERVICE_NAME"
+  wait_for_control_room
+}
+
 open_workspace() {
   ensure_control_room
   open_url "$CONTROL_ROOM_URL"
@@ -95,8 +123,7 @@ case "$command_name" in
     systemctl --user stop "$SERVICE_NAME"
     ;;
   restart)
-    systemctl --user restart "$SERVICE_NAME"
-    wait_for_control_room
+    restart_control_room
     open_url "$CONTROL_ROOM_URL"
     openclaw dashboard
     ;;
