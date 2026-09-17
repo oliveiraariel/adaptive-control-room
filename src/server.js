@@ -18,7 +18,23 @@ let lastSourceEventAt;
 let sourceError;
 const send = (res, event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
 const json = (res, code, body) => { res.writeHead(code, {'content-type':'application/json'}); res.end(JSON.stringify(body)); };
-function body(req) { return new Promise((resolve, reject) => { let data=''; req.on('data', c => { data += c; if (data.length > 100_000) reject(new Error('payload too large')); }); req.on('end', () => { try { resolve(JSON.parse(data)); } catch { reject(new Error('invalid JSON')); }); req.on('error', reject); }); }
+function body(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', c => {
+      data += c;
+      if (data.length > 100_000) reject(new Error('payload too large'));
+    });
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(data));
+      } catch {
+        reject(new Error('invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
 
 const server = createServer(async (req, res) => {
   try {
