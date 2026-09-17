@@ -18,5 +18,7 @@ jobs:
           node-version: '22'
       - name: Test
         run: npm test
+      - name: Validate JavaScript entrypoints
+        run: node --check src/server.js
       - name: Validate shell scripts
         run: bash -n scripts/*.sh
