@@ -15,6 +15,15 @@ test('workspace launcher starts Control Room on demand and opens both interfaces
   assert.match(launcher, /control_room_is_healthy/);
 });
 
+test('restart stops the managed unit before detecting an unmanaged port owner', () => {
+  assert.match(launcher, /restart_control_room\(\)/);
+  assert.match(launcher, /systemctl --user stop "\$SERVICE_NAME" \|\| true/);
+  assert.match(launcher, /já existe um Adaptive Control Room respondendo/);
+  assert.match(launcher, /ss -ltnp '\( sport = :8787 \)'/);
+  assert.match(launcher, /systemctl --user start "\$SERVICE_NAME"/);
+  assert.doesNotMatch(launcher, /systemctl --user restart "\$SERVICE_NAME"/);
+});
+
 test('installer configures restart-on-failure without enabling login startup', () => {
   assert.match(installer, /Restart=on-failure/);
   assert.match(installer, /install -m 0755 .*openclaw-workspace/);
