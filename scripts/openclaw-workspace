@@ -4,6 +4,7 @@ set -euo pipefail
 SERVICE_NAME="adaptive-control-room.service"
 CONTROL_ROOM_URL="${ADAPTIVE_CONTROL_ROOM_URL:-http://127.0.0.1:8787}"
 CONTROL_ROOM_HEALTH_URL="${CONTROL_ROOM_URL%/}/api/health"
+CONTROL_ROOM_PORT="${ADAPTIVE_CONTROL_ROOM_PORT:-8787}"
 
 usage() {
   cat <<'EOF'
@@ -36,8 +37,27 @@ control_room_is_healthy() {
     return $?
   fi
 
-  # Linux Mint/Bash fallback when curl is unavailable.
-  (exec 3<>/dev/tcp/127.0.0.1/8787) >/dev/null 2>&1
+  (exec 3<>/dev/tcp/127.0.0.1/"$CONTROL_ROOM_PORT") >/dev/null 2>&1
+}
+
+control_room_port_is_listening() {
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltnH "sport = :$CONTROL_ROOM_PORT" 2>/dev/null | grep -q .
+    return $?
+  fi
+
+  (exec 3<>/dev/tcp/127.0.0.1/"$CONTROL_ROOM_PORT") >/dev/null 2>&1
+}
+
+show_startup_diagnostics() {
+  echo "--- status do serviço ---" >&2
+  systemctl --user --no-pager --full status "$SERVICE_NAME" >&2 || true
+  echo "--- últimas mensagens do serviço ---" >&2
+  journalctl --user -u "$SERVICE_NAME" -n 30 --no-pager >&2 || true
+  if command -v ss >/dev/null 2>&1; then
+    echo "--- processo escutando na porta $CONTROL_ROOM_PORT ---" >&2
+    ss -ltnp "sport = :$CONTROL_ROOM_PORT" >&2 || true
+  fi
 }
 
 wait_for_control_room() {
@@ -50,21 +70,41 @@ wait_for_control_room() {
   done
 
   if systemctl --user is-active --quiet "$SERVICE_NAME"; then
-    # The process is alive; keep the launcher usable even if curl/health probing
-    # is unavailable in the local environment.
     return 0
   fi
 
   echo "Erro: Adaptive Control Room não iniciou corretamente." >&2
-  systemctl --user --no-pager --full status "$SERVICE_NAME" >&2 || true
+  show_startup_diagnostics
+  return 1
+}
+
+refuse_unmanaged_port_owner() {
+  cat >&2 <<EOF
+Erro: a porta $CONTROL_ROOM_PORT já está ocupada, mas o endpoint de saúde do
+Adaptive Control Room não responde corretamente em $CONTROL_ROOM_HEALTH_URL.
+
+O launcher não encerrará processos externos automaticamente.
+
+Identifique o processo com:
+  ss -ltnp 'sport = :$CONTROL_ROOM_PORT'
+
+Depois encerre somente a instância/processo confirmado e execute novamente:
+  openclaw-workspace restart
+EOF
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltnp "sport = :$CONTROL_ROOM_PORT" >&2 || true
+  fi
   return 1
 }
 
 ensure_control_room() {
-  # Respect an already-running healthy instance (for example a temporary
-  # manual `npm start`) instead of creating a competing server on port 8787.
   if control_room_is_healthy; then
     return 0
+  fi
+
+  if control_room_port_is_listening; then
+    refuse_unmanaged_port_owner
+    return 1
   fi
 
   systemctl --user start "$SERVICE_NAME"
@@ -72,9 +112,6 @@ ensure_control_room() {
 }
 
 restart_control_room() {
-  # Stop the managed unit first. If port 8787 is still healthy afterwards,
-  # another unmanaged Control Room instance owns the port. Do not enter an
-  # auto-restart loop or kill an unrelated process implicitly.
   systemctl --user stop "$SERVICE_NAME" || true
 
   if control_room_is_healthy; then
@@ -82,16 +119,19 @@ restart_control_room() {
 Erro: já existe um Adaptive Control Room respondendo em $CONTROL_ROOM_URL,
 mas ele não é o serviço systemd gerenciado por '$SERVICE_NAME'.
 
-Provavelmente existe uma instância antiga iniciada manualmente (por exemplo,
-'npm start') ocupando a porta 8787. O launcher não encerrará esse processo
-automaticamente.
+O launcher não encerrará esse processo automaticamente.
 
 Identifique o processo com:
-  ss -ltnp '( sport = :8787 )'
+  ss -ltnp 'sport = :$CONTROL_ROOM_PORT'
 
 Depois encerre somente a instância antiga confirmada e execute novamente:
   openclaw-workspace restart
 EOF
+    return 1
+  fi
+
+  if control_room_port_is_listening; then
+    refuse_unmanaged_port_owner
     return 1
   fi
 
