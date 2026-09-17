@@ -1,6 +1,9 @@
+import { chooseRunSelection, isLatestSelection } from './run-selection.js';
+
 const cards = new Map();
 let runs = [];
 let selectedRun;
+let followLatest = true;
 const STALE_AFTER_MS = 45_000;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const currentCards = () => [...cards.values()].filter(x => x.orchestration_id === selectedRun);
@@ -26,48 +29,48 @@ const heartbeatAgeSeconds = value => {
 
 const finalStatusCopy = {
   SUCCEEDED: {
-    title: 'FINALIZADO COM ÊXITO',
-    detail: 'O trabalho foi concluído e aceito pelos critérios de término da orquestração.',
+    title: 'ORQUESTRAÇÃO ADAPTIVE FINALIZADA COM ÊXITO',
+    detail: 'A orquestração observada pelo Adaptive foi concluída e aceita pelos critérios de término.',
     short: 'ÊXITO'
   },
   PARTIAL: {
-    title: 'FINALIZADO PARCIALMENTE — HÁ BLOQUEIOS',
-    detail: 'Parte do trabalho foi concluída, mas a recuperação automática esgotou seus limites e o restante foi encerrado como bloqueado.',
+    title: 'ORQUESTRAÇÃO ADAPTIVE FINALIZADA PARCIALMENTE',
+    detail: 'Parte do trabalho da orquestração foi concluída, mas a recuperação automática esgotou seus limites e o restante foi encerrado como bloqueado.',
     short: 'PARCIAL'
   },
   REVISION_REQUIRED: {
-    title: 'NÃO FINALIZADO — REVISÃO NECESSÁRIA',
-    detail: 'O trabalho produziu resultado, mas não foi aceito como conclusão. RETURNED/REVISION_REQUIRED indica que os critérios de término ainda exigem revisão.',
+    title: 'ORQUESTRAÇÃO ADAPTIVE NÃO FINALIZADA — REVISÃO NECESSÁRIA',
+    detail: 'A orquestração produziu resultado, mas ele não foi aceito como conclusão. RETURNED/REVISION_REQUIRED indica que os critérios de término ainda exigem revisão.',
     short: 'REVISÃO NECESSÁRIA'
   },
   STALE: {
-    title: 'SEM PROVA DE VIDA — EXECUÇÃO INTERROMPIDA',
-    detail: 'Existe estado persistido não terminal, mas o controlador deixou de emitir heartbeat recente. Não considere que há trabalho rodando em segundo plano.',
+    title: 'ORQUESTRAÇÃO ADAPTIVE SEM PROVA DE VIDA',
+    detail: 'Existe estado persistido não terminal, mas o controlador deixou de emitir heartbeat recente. O Control Room não possui prova de vida atual desta orquestração.',
     short: 'SEM VIDA'
   },
   BLOCKED: {
-    title: 'NÃO FINALIZADO — BLOQUEADO',
-    detail: 'A execução esgotou as alternativas automáticas disponíveis ou encontrou um bloqueio que impediu a conclusão do trabalho.',
+    title: 'ORQUESTRAÇÃO ADAPTIVE NÃO FINALIZADA — BLOQUEADA',
+    detail: 'A orquestração esgotou as alternativas automáticas disponíveis ou encontrou um bloqueio que impediu a conclusão do trabalho.',
     short: 'BLOQUEADO'
   },
   FAILED: {
-    title: 'FINALIZADO SEM ÊXITO — FALHA',
-    detail: 'A execução terminou em falha e o objetivo não foi concluído com êxito.',
+    title: 'ORQUESTRAÇÃO ADAPTIVE FINALIZADA SEM ÊXITO — FALHA',
+    detail: 'A orquestração terminou em falha e o objetivo delegado ao Adaptive não foi concluído com êxito.',
     short: 'FALHA'
   },
   CANCELLED: {
-    title: 'FINALIZADO SEM ÊXITO — CANCELADO',
-    detail: 'A execução foi cancelada antes de atingir uma conclusão aceita.',
+    title: 'ORQUESTRAÇÃO ADAPTIVE FINALIZADA SEM ÊXITO — CANCELADA',
+    detail: 'A orquestração foi cancelada antes de atingir uma conclusão aceita.',
     short: 'CANCELADO'
   },
   IN_PROGRESS: {
-    title: 'EM EXECUÇÃO — HEARTBEAT ATIVO',
-    detail: 'O controlador possui prova de vida recente e a orquestração ainda está em andamento.',
+    title: 'ORQUESTRAÇÃO ADAPTIVE EM EXECUÇÃO — HEARTBEAT ATIVO',
+    detail: 'O controlador possui prova de vida recente e a orquestração Adaptive ainda está em andamento.',
     short: 'EM EXECUÇÃO'
   },
   UNKNOWN: {
-    title: 'ESTADO FINAL INDETERMINADO',
-    detail: 'Ainda não há evidência suficiente para determinar se o trabalho terminou com êxito.',
+    title: 'ESTADO DA ORQUESTRAÇÃO ADAPTIVE INDETERMINADO',
+    detail: 'Ainda não há evidência suficiente para determinar se a orquestração terminou com êxito.',
     short: 'INDETERMINADO'
   }
 };
@@ -108,7 +111,7 @@ function workUnitOutcome(work, runLiveness) {
   if (work.status === 'FAILED') return 'Finalizado sem êxito — falha';
   if (work.status === 'CANCELLED') return 'Finalizado sem êxito — cancelado';
   if (['RUNNING','DISPATCHED','EVALUATING','READY','WAITING'].includes(work.status)) {
-    if (runLiveness === 'STALE') return 'Interrompido — sem prova de vida do controlador';
+    if (runLiveness === 'STALE') return 'Interrompido — sem prova de vida do controlador Adaptive';
     if (runLiveness === 'TERMINAL') return 'Encerrado sem conclusão desta Work Unit';
     return 'Em execução';
   }
@@ -121,6 +124,10 @@ function refreshRunFinalStatus(run) {
   run.work_unit_count = values.length;
   run.liveness = deriveRunLiveness(run);
   run.final_status = deriveFinalStatus(run.status, values, run.liveness);
+}
+
+function syncSelectedRun() {
+  selectedRun = chooseRunSelection(runs, selectedRun, followLatest);
 }
 
 function updateRun(event, orchestrationId) {
@@ -154,6 +161,7 @@ function updateRun(event, orchestrationId) {
   if (!existing) runs.push(run);
   refreshRunFinalStatus(run);
   runs.sort((a,b)=>(b.last_timestamp||'').localeCompare(a.last_timestamp||''));
+  syncSelectedRun();
 }
 
 function usageReport() {
@@ -167,26 +175,29 @@ function livenessDescription(run) {
   if (!run) return 'Liveness desconhecida';
   if (run.liveness === 'LIVE') {
     const age = heartbeatAgeSeconds(run.last_heartbeat_at);
-    return `Controlador ativo · heartbeat há ${age ?? '?'}s`;
+    return `Controlador Adaptive ativo · heartbeat há ${age ?? '?'}s`;
   }
   if (run.liveness === 'STALE') {
     const age = heartbeatAgeSeconds(run.last_heartbeat_at);
-    return `SEM PROVA DE VIDA · último heartbeat há ${age ?? '?'}s`;
+    return `SEM PROVA DE VIDA DO ADAPTIVE · último heartbeat há ${age ?? '?'}s`;
   }
-  if (run.liveness === 'TERMINAL') return 'Controlador encerrado · não há trabalho em segundo plano';
-  return 'Liveness não disponível · execução legada ou ainda sem heartbeat';
+  if (run.liveness === 'TERMINAL') return 'Controlador da orquestração Adaptive encerrado';
+  return 'Liveness da orquestração Adaptive não disponível · execução legada ou ainda sem heartbeat';
 }
 
 function renderRuns() {
   const select = document.querySelector('#orchestration');
   runs.forEach(refreshRunFinalStatus);
+  syncSelectedRun();
   select.innerHTML = runs.map((run, index) => {
     const copy = finalStatusCopy[run.final_status] || finalStatusCopy.UNKNOWN;
-    return `<option value="${esc(run.orchestration_id)}">Execução ${index + 1} · ${esc(copy.short)} · ${run.work_unit_count} Work Units</option>`;
+    const position = index === 0 ? 'Atual' : `Histórico ${index}`;
+    return `<option value="${esc(run.orchestration_id)}">${position} · ${esc(copy.short)} · ${run.work_unit_count} Work Units</option>`;
   }).join('');
   if (selectedRun) select.value = selectedRun;
   const run = runs.find(x => x.orchestration_id === selectedRun);
-  document.querySelector('#run-meta').innerHTML = run ? `<strong>Execução selecionada</strong> · iniciou ${esc(formatTime(run.first_timestamp))} · terminou/atualizou ${esc(formatTime(run.last_timestamp))} · ${run.work_unit_count} Work Units · status técnico: ${esc(run.status)} · <strong>${esc(livenessDescription(run))}</strong>` : 'Nenhuma execução selecionada';
+  const selectionMode = followLatest ? 'Acompanhando automaticamente a execução mais recente' : 'Histórico selecionado · acompanhamento automático pausado';
+  document.querySelector('#run-meta').innerHTML = run ? `<strong>${esc(selectionMode)}</strong> · iniciou ${esc(formatTime(run.first_timestamp))} · terminou/atualizou ${esc(formatTime(run.last_timestamp))} · ${run.work_unit_count} Work Units · status técnico: ${esc(run.status)} · <strong>${esc(livenessDescription(run))}</strong>` : 'Nenhuma execução selecionada';
 }
 
 function renderFinalStatus() {
@@ -199,7 +210,7 @@ function renderFinalStatus() {
   panel.dataset.status = status;
   document.querySelector('#final-status-title').textContent = copy.title;
   const liveness = livenessDescription(run);
-  document.querySelector('#final-status-detail').textContent = `${copy.detail} ${liveness}. Status técnico da orquestração: ${run.status || 'UNKNOWN'}.`;
+  document.querySelector('#final-status-detail').textContent = `${copy.detail} ${liveness}. Status técnico da orquestração: ${run.status || 'UNKNOWN'}. Este painel representa somente atividade observada dentro do Adaptive; atividade externa do OpenClaw não é inferida.`;
 }
 
 function render() {
@@ -238,5 +249,23 @@ function accept(event) {
   renderRuns(); render();
 }
 
-document.querySelector('#orchestration').addEventListener('change', e => { selectedRun = e.target.value; renderRuns(); render(); });
-fetch('/api/snapshot').then(r => r.json()).then(x => { runs = x.orchestrations || []; selectedRun = runs[0]?.orchestration_id; x.events.forEach(accept); renderRuns(); render(); const stream = new EventSource('/api/events/stream'); stream.onopen = () => document.querySelector('#connection').textContent = 'Stream ao vivo conectado'; stream.onmessage = e => accept(JSON.parse(e.data)); stream.onerror = () => document.querySelector('#connection').textContent = 'Reconectando…'; setInterval(() => { renderRuns(); render(); }, 5000); }).catch(() => document.querySelector('#connection').textContent = 'Desconectado');
+document.querySelector('#orchestration').addEventListener('change', e => {
+  selectedRun = e.target.value;
+  followLatest = isLatestSelection(runs, selectedRun);
+  renderRuns();
+  render();
+});
+
+fetch('/api/snapshot').then(r => r.json()).then(x => {
+  runs = x.orchestrations || [];
+  followLatest = true;
+  selectedRun = chooseRunSelection(runs, undefined, followLatest);
+  x.events.forEach(accept);
+  renderRuns();
+  render();
+  const stream = new EventSource('/api/events/stream');
+  stream.onopen = () => document.querySelector('#connection').textContent = 'Stream ao vivo conectado';
+  stream.onmessage = e => accept(JSON.parse(e.data));
+  stream.onerror = () => document.querySelector('#connection').textContent = 'Reconectando…';
+  setInterval(() => { renderRuns(); render(); }, 5000);
+}).catch(() => document.querySelector('#connection').textContent = 'Desconectado');

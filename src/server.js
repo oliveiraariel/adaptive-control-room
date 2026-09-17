@@ -18,7 +18,7 @@ let lastSourceEventAt;
 let sourceError;
 const send = (res, event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
 const json = (res, code, body) => { res.writeHead(code, {'content-type':'application/json'}); res.end(JSON.stringify(body)); };
-function body(req) { return new Promise((resolve, reject) => { let data=''; req.on('data', c => { data += c; if (data.length > 100_000) reject(new Error('payload too large')); }); req.on('end', () => { try { resolve(JSON.parse(data)); } catch { reject(new Error('invalid JSON')); } }); req.on('error', reject); }); }
+function body(req) { return new Promise((resolve, reject) => { let data=''; req.on('data', c => { data += c; if (data.length > 100_000) reject(new Error('payload too large')); }); req.on('end', () => { try { resolve(JSON.parse(data)); } catch { reject(new Error('invalid JSON')); }); req.on('error', reject); }); }
 
 const server = createServer(async (req, res) => {
   try {
@@ -44,6 +44,7 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === 'GET' && req.url === '/') { res.writeHead(200, {'content-type':'text/html'}); return res.end(await readFile(join(root,'public/index.html'))); }
     if (req.method === 'GET' && req.url === '/app.js') { res.writeHead(200, {'content-type':'text/javascript'}); return res.end(await readFile(join(root,'public/app.js'))); }
+    if (req.method === 'GET' && req.url === '/run-selection.js') { res.writeHead(200, {'content-type':'text/javascript'}); return res.end(await readFile(join(root,'public/run-selection.js'))); }
     if (req.method === 'GET' && req.url === '/style.css') { res.writeHead(200, {'content-type':'text/css'}); return res.end(await readFile(join(root,'public/style.css'))); }
     json(res, 404, {error:'not found'});
   } catch (error) { json(res, error.message === 'payload too large' ? 413 : 400, {error:error.message}); }
