@@ -150,3 +150,25 @@ test('older terminal events cannot overwrite a newer final decision', async () =
   assert.equal(run.status, 'ACCEPTED');
   assert.equal(run.final_status, FINAL_STATUSES.SUCCEEDED);
 });
+
+
+test('accepts and preserves recovery guardian lifecycle metadata', async () => {
+  const event = projectEvent({
+    event_id: 'guardian-start',
+    event_type: 'ORCHESTRATION_SUPERVISOR_STARTED',
+    orchestration_id: 'orch-guardian',
+    status: 'WATCHING',
+    mode: 'detached-per-orchestration'
+  });
+  assert.equal(event.event_type, 'orchestration_supervisor_started');
+  assert.equal(event.mode, 'detached-per-orchestration');
+
+  const dir = await mkdtemp(join(tmpdir(), 'control-room-guardian-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+  await store.append(event);
+  const run = store.orchestrations()[0];
+  assert.equal(run.orchestration_id, 'orch-guardian');
+  assert.equal(run.supervisor_mode, 'detached-per-orchestration');
+  assert.equal(run.supervisor_started_at, event.timestamp);
+  assert.equal(run.final_status, FINAL_STATUSES.UNKNOWN);
+});
