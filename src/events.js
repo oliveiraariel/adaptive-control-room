@@ -1,11 +1,12 @@
 const EVENT_TYPES = new Set([
-  'orchestration_started', 'work_unit_created', 'work_unit_ready', 'worker_dispatched',
+  'orchestration_admitted', 'orchestration_started',
+  'work_unit_created', 'work_unit_ready', 'worker_dispatched',
   'worker_started', 'model_selected', 'work_unit_status_changed', 'worker_escalated',
   'evaluation_finalized', 'worker_heartbeat', 'worker_observer_pulse',
   'worker_liveness_timeout', 'worker_recovered', 'work_unit_reconciled',
   'recovery_strategy_analyzed', 'automatic_learning_triggered',
   'automatic_learning_failed', 'orchestration_paused',
-  'orchestration_supervisor_started',
+  'orchestration_supervisor_started', 'recovery_plan_rejected', 'model_failover',
   'orchestration_heartbeat', 'orchestration_terminalized',
   'orchestration_completed'
 ]);
@@ -56,6 +57,13 @@ export function projectEvent(input) {
     action: text(input.action, TYPES.short),
     reason: text(input.reason, TYPES.string),
     mode: text(input.mode, TYPES.short),
+    work_unit_count: Number.isInteger(input.work_unit_count) && input.work_unit_count >= 0 ? input.work_unit_count : undefined,
+    recovered: typeof input.recovered === 'boolean' ? input.recovered : undefined,
+    replan_count: Number.isInteger(input.replan_count) && input.replan_count >= 0 ? input.replan_count : undefined,
+    from_model: text(input.from_model, TYPES.short),
+    to_model: text(input.to_model, TYPES.short),
+    runtime_attempt: Number.isInteger(input.runtime_attempt) && input.runtime_attempt >= 0 ? input.runtime_attempt : undefined,
+    circuit_state: text(input.circuit_state, TYPES.short),
     incident_id: text(input.incident_id, TYPES.short),
     recovery_epoch: Number.isInteger(input.recovery_epoch) && input.recovery_epoch >= 0 ? input.recovery_epoch : undefined,
     recommended_path_id: text(input.recommended_path_id, TYPES.short),
