@@ -172,3 +172,62 @@ test('accepts and preserves recovery guardian lifecycle metadata', async () => {
   assert.equal(run.supervisor_started_at, event.timestamp);
   assert.equal(run.final_status, FINAL_STATUSES.UNKNOWN);
 });
+
+
+test('durable admission classifies one orchestration as a project', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'acr-project-kind-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+
+  await store.append(projectEvent({
+    event_id: 'admit',
+    event_type: 'ORCHESTRATION_ADMITTED',
+    orchestration_id: 'project-1',
+    phase: 'ADMITTED',
+    mode: 'project',
+  }));
+  await store.append(projectEvent({
+    event_id: 'start',
+    event_type: 'ORCHESTRATION_STARTED',
+    orchestration_id: 'project-1',
+    phase: 'EXECUTION',
+    mode: 'project',
+  }));
+  await store.append(projectEvent({
+    event_id: 'wu',
+    event_type: 'WORK_UNIT_CREATED',
+    orchestration_id: 'project-1',
+    work_unit_id: 'fix',
+    status: 'WAITING',
+  }));
+
+  const run = store.orchestrations()[0];
+  assert.equal(run.kind, 'PROJECT');
+  assert.equal(run.mode, 'project');
+  assert.equal(run.work_unit_count, 1);
+});
+
+
+test('accepts recovery-plan rejection and model failover telemetry', () => {
+  const recovery = projectEvent({
+    event_type: 'RECOVERY_PLAN_REJECTED',
+    orchestration_id: 'project-1',
+    replan_count: 2,
+    reason: 'invalid dependency direction',
+  });
+  const failover = projectEvent({
+    event_type: 'MODEL_FAILOVER',
+    orchestration_id: 'project-1',
+    work_unit_id: 'fix',
+    from_model: 'model-a',
+    to_model: 'model-b',
+    runtime_attempt: 2,
+    circuit_state: 'open',
+  });
+
+  assert.equal(recovery.event_type, 'recovery_plan_rejected');
+  assert.equal(recovery.replan_count, 2);
+  assert.equal(failover.event_type, 'model_failover');
+  assert.equal(failover.from_model, 'model-a');
+  assert.equal(failover.to_model, 'model-b');
+  assert.equal(failover.runtime_attempt, 2);
+});
