@@ -6,16 +6,24 @@ const indexUrl = new URL('../public/index.html', import.meta.url);
 const styleUrl = new URL('../public/style.css', import.meta.url);
 const appUrl = new URL('../public/app.js', import.meta.url);
 
-test('monetary cost report is not exposed in the Control Room UI', async () => {
+test('token telemetry is visible while monetary cost stays hidden', async () => {
   const html = await readFile(indexUrl, 'utf8');
-  assert.doesNotMatch(html, /Relatório de uso e custo/i);
-  assert.doesNotMatch(html, /Total USD/i);
-  assert.match(html, /id="usage"\s+hidden/);
+  const app = await readFile(appUrl, 'utf8');
+  assert.match(html, /id="usage"\s+class="usage-panel"/);
+  assert.doesNotMatch(html, /id="usage"[^>]*\shidden/);
+  assert.match(app, /Uso de tokens/);
+  assert.match(app, /Tokens entrada/);
+  assert.match(app, /Tokens saída/);
+  assert.match(app, /Total de tokens reportados/);
+  assert.doesNotMatch(app, /Total USD/i);
+  assert.doesNotMatch(app, />Custo</i);
 });
 
-test('obsolete visible usage-cost styling is removed', async () => {
+test('token telemetry styling is present', async () => {
   const css = await readFile(styleUrl, 'utf8');
-  assert.doesNotMatch(css, /\.usage(?:-|\{|\s)/);
+  assert.match(css, /\.usage-panel/);
+  assert.match(css, /\.usage-table/);
+  assert.match(css, /\.usage-row/);
 });
 
 test('final-state UI is explicitly scoped to the Adaptive orchestration', async () => {
