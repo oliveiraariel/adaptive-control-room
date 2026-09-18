@@ -30,14 +30,26 @@ export class EventStore {
         heartbeat_terminal: false,
         supervisor_started_at: undefined,
         supervisor_mode: undefined,
+        mode: undefined,
+        kind: 'UNIT',
         _last_event_order: eventOrder,
       };
       if (event.timestamp && (!run.first_timestamp || event.timestamp < run.first_timestamp)) run.first_timestamp = event.timestamp;
       if (event.timestamp && (!run.last_timestamp || event.timestamp > run.last_timestamp)) run.last_timestamp = event.timestamp;
       run._last_event_order = eventOrder;
+      if (event.event_type === 'orchestration_admitted') {
+        run.mode = event.mode || run.mode || 'project';
+        run.kind = 'PROJECT';
+        if (!isTerminal(run.status)) {
+          run.status = 'RUNNING';
+          run.status_updated_at = event.timestamp || run.status_updated_at;
+        }
+      }
       if (event.event_type === 'orchestration_started' && !isTerminal(run.status)) {
         run.status = 'RUNNING';
         run.status_updated_at = event.timestamp || run.status_updated_at;
+        run.mode = event.mode || run.mode;
+        if (run.mode === 'project') run.kind = 'PROJECT';
       }
       if (event.event_type === 'orchestration_heartbeat') {
         const heartbeatAt = event.last_heartbeat_at ?? event.timestamp;
@@ -51,6 +63,7 @@ export class EventStore {
       if (event.event_type === 'orchestration_supervisor_started') {
         run.supervisor_started_at = event.timestamp || run.supervisor_started_at;
         run.supervisor_mode = event.mode || run.supervisor_mode;
+        run.kind = 'PROJECT';
       }
       if (event.event_type === 'orchestration_paused' && isLaterOrSame(event.timestamp, run.status_updated_at)) {
         run.status = 'PAUSED';
