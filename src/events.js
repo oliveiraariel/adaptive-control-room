@@ -5,6 +5,7 @@ const EVENT_TYPES = new Set([
   'worker_liveness_timeout', 'worker_recovered', 'work_unit_reconciled',
   'recovery_strategy_analyzed', 'automatic_learning_triggered',
   'automatic_learning_failed', 'orchestration_paused',
+  'orchestration_supervisor_started',
   'orchestration_heartbeat', 'orchestration_terminalized',
   'orchestration_completed'
 ]);
@@ -54,6 +55,7 @@ export function projectEvent(input) {
     silence_seconds: finiteNumber(input.silence_seconds),
     action: text(input.action, TYPES.short),
     reason: text(input.reason, TYPES.string),
+    mode: text(input.mode, TYPES.short),
     incident_id: text(input.incident_id, TYPES.short),
     recovery_epoch: Number.isInteger(input.recovery_epoch) && input.recovery_epoch >= 0 ? input.recovery_epoch : undefined,
     recommended_path_id: text(input.recommended_path_id, TYPES.short),

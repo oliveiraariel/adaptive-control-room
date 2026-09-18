@@ -28,6 +28,8 @@ export class EventStore {
         last_heartbeat_at: undefined,
         heartbeat_sequence: undefined,
         heartbeat_terminal: false,
+        supervisor_started_at: undefined,
+        supervisor_mode: undefined,
         _last_event_order: eventOrder,
       };
       if (event.timestamp && (!run.first_timestamp || event.timestamp < run.first_timestamp)) run.first_timestamp = event.timestamp;
@@ -45,6 +47,10 @@ export class EventStore {
           run.heartbeat_sequence = event.heartbeat_sequence ?? run.heartbeat_sequence;
           run.heartbeat_terminal = event.terminal === true || run.controller_state === 'TERMINAL';
         }
+      }
+      if (event.event_type === 'orchestration_supervisor_started') {
+        run.supervisor_started_at = event.timestamp || run.supervisor_started_at;
+        run.supervisor_mode = event.mode || run.supervisor_mode;
       }
       if (event.event_type === 'orchestration_paused' && isLaterOrSame(event.timestamp, run.status_updated_at)) {
         run.status = 'PAUSED';
