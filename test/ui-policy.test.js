@@ -43,7 +43,12 @@ test('current run is visually distinguished from historical executions', async (
 test('waiting work is not described as executing', async () => {
   const app = await readFile(appUrl, 'utf8');
   assert.match(app, /work\.status === 'WAITING'.*Aguardando dependência \/ elegibilidade/s);
-  assert.doesNotMatch(app, /\['RUNNING','DISPATCHED','EVALUATING','READY','WAITING'\].*return 'Em execução'/s);
+  const outcomeBlock = app.slice(
+    app.indexOf('function workUnitOutcome'),
+    app.indexOf('function refreshRunFinalStatus')
+  );
+  assert.doesNotMatch(outcomeBlock, /\['RUNNING','DISPATCHED','EVALUATING','READY','WAITING'\]/);
+  assert.match(outcomeBlock, /\['RUNNING','DISPATCHED','EVALUATING'\]/);
 });
 
 test('worker counter is based on execution identity instead of logical agent grouping', async () => {
