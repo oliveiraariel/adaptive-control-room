@@ -6,16 +6,24 @@ const indexUrl = new URL('../public/index.html', import.meta.url);
 const styleUrl = new URL('../public/style.css', import.meta.url);
 const appUrl = new URL('../public/app.js', import.meta.url);
 
-test('monetary cost report is not exposed in the Control Room UI', async () => {
+test('monetary cost is hidden while worker token usage stays visible', async () => {
   const html = await readFile(indexUrl, 'utf8');
-  assert.doesNotMatch(html, /Relatório de uso e custo/i);
+  const app = await readFile(appUrl, 'utf8');
   assert.doesNotMatch(html, /Total USD/i);
-  assert.match(html, /id="usage"\s+hidden/);
+  assert.doesNotMatch(app, /Total USD/i);
+  assert.doesNotMatch(app, /\$\$\{esc\(row\.cost/i);
+  assert.match(html, /id="usage" class="usage"/);
+  assert.match(html, /Workers \/ tokens/i);
+  assert.match(app, /total_tokens/);
+  assert.match(app, /input_tokens/);
+  assert.match(app, /output_tokens/);
 });
 
-test('obsolete visible usage-cost styling is removed', async () => {
+test('worker token ledger has visible responsive styling', async () => {
   const css = await readFile(styleUrl, 'utf8');
-  assert.doesNotMatch(css, /\.usage(?:-|\{|\s)/);
+  assert.match(css, /\.usage\{/);
+  assert.match(css, /\.usage-table\{/);
+  assert.match(css, /\.usage-row\{/);
 });
 
 test('final-state UI is explicitly scoped to the Adaptive orchestration', async () => {
@@ -30,4 +38,16 @@ test('current run is visually distinguished from historical executions', async (
   const app = await readFile(appUrl, 'utf8');
   assert.match(app, /index === 0 \? 'Atual'/);
   assert.match(app, /Histórico selecionado · acompanhamento automático pausado/);
+});
+
+test('waiting work is not described as executing', async () => {
+  const app = await readFile(appUrl, 'utf8');
+  assert.match(app, /work\.status === 'WAITING'.*Aguardando dependência \/ elegibilidade/s);
+  assert.doesNotMatch(app, /\['RUNNING','DISPATCHED','EVALUATING','READY','WAITING'\].*return 'Em execução'/s);
+});
+
+test('worker counter is based on execution identity instead of logical agent grouping', async () => {
+  const app = await readFile(appUrl, 'utf8');
+  assert.match(app, /currentExecutions\(\)/);
+  assert.match(app, /#workers'\)\.textContent = workerExecutions\.length/);
 });
