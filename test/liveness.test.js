@@ -132,3 +132,60 @@ test('later terminalization wins over an earlier active heartbeat', async () => 
   assert.equal(run.liveness, RUN_LIVENESS.TERMINAL);
   assert.equal(run.final_status, FINAL_STATUSES.PARTIAL);
 });
+
+test('recovery and learning lifecycle events are accepted without becoming workflow regressions', () => {
+  const recovered = projectEvent({
+    event_type: 'WORKER_RECOVERED',
+    orchestration_id: 'orch',
+    work_unit_id: 'wu',
+    execution_id: 'exec-1',
+    external_id: 'run-1',
+    status: 'RECOVERED',
+    last_heartbeat_at: Date.now() / 1000,
+  });
+  const reconciled = projectEvent({
+    event_type: 'WORK_UNIT_RECONCILED',
+    orchestration_id: 'orch',
+    work_unit_id: 'original',
+    reconciled_by_work_unit_id: 'fix',
+    status: 'COMPLETED',
+    verdict: 'ACCEPTED',
+  });
+  const learning = projectEvent({
+    event_type: 'AUTOMATIC_LEARNING_TRIGGERED',
+    orchestration_id: 'orch',
+    work_unit_id: 'original',
+    incident_id: 'INC-1',
+    scope: 'ARCHITECTURAL',
+    targets: ['adaptive:problem-solving', 'skills:debugging'],
+    runtime_candidate_recorded: true,
+  });
+
+  assert.equal(recovered.liveness_state, 'RECOVERED');
+  assert.equal(recovered.status, undefined);
+  assert.equal(reconciled.reconciled_by_work_unit_id, 'fix');
+  assert.equal(learning.incident_id, 'INC-1');
+  assert.deepEqual(learning.targets, ['adaptive:problem-solving', 'skills:debugging']);
+});
+
+test('developer pause is represented as resumable paused state', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'acr-pause-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+  await store.append(projectEvent({
+    event_id: 'start-pause',
+    event_type: 'ORCHESTRATION_STARTED',
+    orchestration_id: 'orch-pause',
+  }));
+  await store.append(projectEvent({
+    event_id: 'pause',
+    event_type: 'ORCHESTRATION_PAUSED',
+    orchestration_id: 'orch-pause',
+    status: 'PAUSED',
+    terminal: false,
+    reason: 'developer-requested-pause',
+  }));
+
+  const run = store.orchestrations()[0];
+  assert.equal(run.status, 'PAUSED');
+  assert.equal(run.final_status, FINAL_STATUSES.PAUSED);
+});
