@@ -56,3 +56,11 @@ test('worker counter is based on execution identity instead of logical agent gro
   assert.match(app, /currentExecutions\(\)/);
   assert.match(app, /#workers'\)\.textContent = workerExecutions\.length/);
 });
+
+
+test('orchestration picker distinguishes durable projects from unit executions', async () => {
+  const app = await readFile(appUrl, 'utf8');
+  assert.match(app, /run\.kind === 'PROJECT' \? 'PROJETO' : 'UNITÁRIA'/);
+  assert.match(app, /Projeto Adaptive durável/);
+  assert.match(app, /Execução Adaptive unitária/);
+});
