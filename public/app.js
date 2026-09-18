@@ -161,6 +161,10 @@ function updateRun(event, orchestrationId) {
       run.heartbeat_terminal = event.terminal === true || run.controller_state === 'TERMINAL';
     }
   }
+  if (event.event_type === 'orchestration_supervisor_started') {
+    run.supervisor_started_at = event.timestamp || run.supervisor_started_at;
+    run.supervisor_mode = event.mode || run.supervisor_mode;
+  }
   if (event.event_type === 'orchestration_paused' && isLaterOrSame(event.timestamp, run.status_updated_at)) {
     run.status='PAUSED';
     run.status_updated_at=event.timestamp || run.status_updated_at;
@@ -238,7 +242,8 @@ function renderRuns() {
   if (selectedRun) select.value = selectedRun;
   const run = runs.find(x => x.orchestration_id === selectedRun);
   const selectionMode = followLatest ? 'Acompanhando automaticamente a execução mais recente' : 'Histórico selecionado · acompanhamento automático pausado';
-  document.querySelector('#run-meta').innerHTML = run ? `<strong>${esc(selectionMode)}</strong> · iniciou ${esc(formatTime(run.first_timestamp))} · terminou/atualizou ${esc(formatTime(run.last_timestamp))} · ${run.work_unit_count} Work Units · status técnico: ${esc(run.status)} · <strong>${esc(livenessDescription(run))}</strong>` : 'Nenhuma execução selecionada';
+  const supervisor = run?.supervisor_started_at ? ` · Recovery guardian registrado em ${esc(formatTime(run.supervisor_started_at))}` : '';
+  document.querySelector('#run-meta').innerHTML = run ? `<strong>${esc(selectionMode)}</strong> · iniciou ${esc(formatTime(run.first_timestamp))} · terminou/atualizou ${esc(formatTime(run.last_timestamp))} · ${run.work_unit_count} Work Units · status técnico: ${esc(run.status)} · <strong>${esc(livenessDescription(run))}</strong>${supervisor}` : 'Nenhuma execução selecionada';
 }
 
 function renderFinalStatus() {
