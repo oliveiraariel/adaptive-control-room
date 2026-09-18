@@ -144,12 +144,22 @@ function syncSelectedRun() {
 function updateRun(event, orchestrationId) {
   if (!orchestrationId) return;
   const existing = runs.find(run => run.orchestration_id === orchestrationId);
-  const run = existing || {orchestration_id:orchestrationId, first_timestamp:event.timestamp, last_timestamp:event.timestamp, status:'UNKNOWN', status_updated_at:undefined, work_unit_count:0, final_status:'UNKNOWN'};
+  const run = existing || {orchestration_id:orchestrationId, first_timestamp:event.timestamp, last_timestamp:event.timestamp, status:'UNKNOWN', status_updated_at:undefined, work_unit_count:0, final_status:'UNKNOWN', mode:undefined, kind:'UNIT'};
   if (event.timestamp && (!run.first_timestamp || event.timestamp < run.first_timestamp)) run.first_timestamp=event.timestamp;
   if (event.timestamp && (!run.last_timestamp || event.timestamp > run.last_timestamp)) run.last_timestamp=event.timestamp;
+  if (event.event_type === 'orchestration_admitted') {
+    run.mode = event.mode || run.mode || 'project';
+    run.kind = 'PROJECT';
+    if (!isTerminal(run.status)) {
+      run.status='RUNNING';
+      run.status_updated_at=event.timestamp || run.status_updated_at;
+    }
+  }
   if (event.event_type === 'orchestration_started' && !isTerminal(run.status)) {
     run.status='RUNNING';
     run.status_updated_at=event.timestamp || run.status_updated_at;
+    run.mode = event.mode || run.mode;
+    if (run.mode === 'project') run.kind = 'PROJECT';
   }
   if (event.event_type === 'orchestration_heartbeat') {
     const incoming = heartbeatMillis(event.last_heartbeat_at ?? event.timestamp);
@@ -164,6 +174,7 @@ function updateRun(event, orchestrationId) {
   if (event.event_type === 'orchestration_supervisor_started') {
     run.supervisor_started_at = event.timestamp || run.supervisor_started_at;
     run.supervisor_mode = event.mode || run.supervisor_mode;
+    run.kind = 'PROJECT';
   }
   if (event.event_type === 'orchestration_paused' && isLaterOrSame(event.timestamp, run.status_updated_at)) {
     run.status='PAUSED';
@@ -237,13 +248,15 @@ function renderRuns() {
   select.innerHTML = runs.map((run, index) => {
     const copy = finalStatusCopy[run.final_status] || finalStatusCopy.UNKNOWN;
     const position = index === 0 ? 'Atual' : `Histórico ${index}`;
-    return `<option value="${esc(run.orchestration_id)}">${position} · ${esc(copy.short)} · ${run.work_unit_count} Work Units</option>`;
+    const kind = run.kind === 'PROJECT' ? 'PROJETO' : 'UNITÁRIA';
+    return `<option value="${esc(run.orchestration_id)}">${position} · ${kind} · ${esc(copy.short)} · ${run.work_unit_count} Work Units</option>`;
   }).join('');
   if (selectedRun) select.value = selectedRun;
   const run = runs.find(x => x.orchestration_id === selectedRun);
   const selectionMode = followLatest ? 'Acompanhando automaticamente a execução mais recente' : 'Histórico selecionado · acompanhamento automático pausado';
   const supervisor = run?.supervisor_started_at ? ` · Recovery guardian registrado em ${esc(formatTime(run.supervisor_started_at))}` : '';
-  document.querySelector('#run-meta').innerHTML = run ? `<strong>${esc(selectionMode)}</strong> · iniciou ${esc(formatTime(run.first_timestamp))} · terminou/atualizou ${esc(formatTime(run.last_timestamp))} · ${run.work_unit_count} Work Units · status técnico: ${esc(run.status)} · <strong>${esc(livenessDescription(run))}</strong>${supervisor}` : 'Nenhuma execução selecionada';
+  const kind = run?.kind === 'PROJECT' ? 'Projeto Adaptive durável' : 'Execução Adaptive unitária';
+  document.querySelector('#run-meta').innerHTML = run ? `<strong>${esc(selectionMode)}</strong> · ${esc(kind)} · iniciou ${esc(formatTime(run.first_timestamp))} · terminou/atualizou ${esc(formatTime(run.last_timestamp))} · ${run.work_unit_count} Work Units · status técnico: ${esc(run.status)} · <strong>${esc(livenessDescription(run))}</strong>${supervisor}` : 'Nenhuma execução selecionada';
 }
 
 function renderFinalStatus() {
