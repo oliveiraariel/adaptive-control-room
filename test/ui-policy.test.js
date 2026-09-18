@@ -6,24 +6,24 @@ const indexUrl = new URL('../public/index.html', import.meta.url);
 const styleUrl = new URL('../public/style.css', import.meta.url);
 const appUrl = new URL('../public/app.js', import.meta.url);
 
-test('monetary cost is hidden while worker token usage stays visible', async () => {
+test('token telemetry is visible while monetary cost stays hidden', async () => {
   const html = await readFile(indexUrl, 'utf8');
   const app = await readFile(appUrl, 'utf8');
-  assert.doesNotMatch(html, /Total USD/i);
+  assert.match(html, /id="usage"\s+class="usage-panel"/);
+  assert.doesNotMatch(html, /id="usage"[^>]*\shidden/);
+  assert.match(app, /Uso de tokens/);
+  assert.match(app, /Tokens entrada/);
+  assert.match(app, /Tokens saída/);
+  assert.match(app, /Total de tokens reportados/);
   assert.doesNotMatch(app, /Total USD/i);
-  assert.doesNotMatch(app, /\$\$\{esc\(row\.cost/i);
-  assert.match(html, /id="usage" class="usage"/);
-  assert.match(html, /Workers \/ tokens/i);
-  assert.match(app, /total_tokens/);
-  assert.match(app, /input_tokens/);
-  assert.match(app, /output_tokens/);
+  assert.doesNotMatch(app, />Custo</i);
 });
 
-test('worker token ledger has visible responsive styling', async () => {
+test('token telemetry styling is present', async () => {
   const css = await readFile(styleUrl, 'utf8');
-  assert.match(css, /\.usage\{/);
-  assert.match(css, /\.usage-table\{/);
-  assert.match(css, /\.usage-row\{/);
+  assert.match(css, /\.usage-panel/);
+  assert.match(css, /\.usage-table/);
+  assert.match(css, /\.usage-row/);
 });
 
 test('final-state UI is explicitly scoped to the Adaptive orchestration', async () => {

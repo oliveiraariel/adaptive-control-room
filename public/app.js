@@ -11,6 +11,7 @@ const currentCards = () => [...cards.values()].filter(x => x.orchestration_id ==
 const currentExecutions = () => [...executions.values()].filter(x => x.orchestration_id === selectedRun);
 const formatTime = value => value ? new Intl.DateTimeFormat('pt-BR', { dateStyle:'short', timeStyle:'medium' }).format(new Date(value)) : 'Horário desconhecido';
 const duration = (start, end) => start && end ? `${Math.max(0, Math.round((new Date(end)-new Date(start))/1000))}s` : 'duração desconhecida';
+const formatTokens = value => Number.isFinite(value) ? value.toLocaleString('pt-BR') : 'Desconhecido';
 const legacyId = 'legacy';
 const isLegacyWorkUnit = event => Boolean(event.work_unit_id) && !event.orchestration_id && ['work_unit_created','work_unit_ready','worker_dispatched','worker_started','work_unit_status_changed','worker_escalated','evaluation_finalized'].includes(event.event_type);
 const rank = status => ({WAITING:1,READY:2,DISPATCHED:3,RUNNING:4,EVALUATING:5,COMPLETED:6,ACCEPTED:7,ACCEPTED_WITH_CONDITIONS:7,RETURNED:7,REVISION_REQUIRED:7,RECOVERY_REQUIRED:7,BLOCKED:7,FAILED:7,CANCELLED:7,PARTIAL:7}[status] || 0);
@@ -178,21 +179,17 @@ function updateRun(event, orchestrationId) {
   syncSelectedRun();
 }
 
-function usageReport() {
-  const rows = currentExecutions().sort((a, b) => (a.started_at || '').localeCompare(b.started_at || ''));
-  const section = document.querySelector('#usage');
-  if (!rows.length) {
-    section.innerHTML = '<h2>Workers / tokens</h2><p class="usage-help">Ainda não há execução de worker com identidade registrada nesta orquestração.</p>';
-    return;
-  }
-  section.innerHTML = `<h2>Workers / tokens</h2><p class="usage-help">Contagem de tokens preservada por execução. Valores monetários não são exibidos.</p><div class="usage-table"><div class="usage-row usage-head"><span>Worker / Work Unit</span><span>Modelo</span><span>Tokens</span><span>Status</span></div>${rows.map((row, index) => {
-    const total = row.usage?.total_tokens ?? 'Desconhecido';
-    const input = row.usage?.input_tokens ?? 'Desconhecido';
-    const output = row.usage?.output_tokens ?? 'Desconhecido';
-    const cache = row.usage?.cache_read_tokens ?? 'Desconhecido';
-    return `<div class="usage-row"><span>#${index + 1} · ${esc(row.execution_id || row.external_id || 'execução desconhecida')}<small>${esc(row.work_unit_id || 'Work Unit desconhecida')}</small></span><span>${esc(row.model || 'Desconhecido')}${row.provider ? ` · ${esc(row.provider)}` : ''}</span><span><strong>${esc(total)}</strong><small>in ${esc(input)} · out ${esc(output)} · cache ${esc(cache)}</small></span><span>${esc(row.status || row.liveness_state || 'Desconhecido')}</span></div>`;
-  }).join('')}</div>`;
+function tokenUsageReport() {
+  const rows = currentCards();
+  const rowsWithTotal = rows.filter(row => Number.isFinite(row.usage?.total_tokens));
+  const totalReported = rowsWithTotal.reduce((sum, row) => sum + row.usage.total_tokens, 0);
+  const pendingCount = rows.length - rowsWithTotal.length;
+  const summary = rows.length
+    ? `Total de tokens reportados: <strong>${esc(formatTokens(totalReported))}</strong> · ${rowsWithTotal.length} de ${rows.length} Work Units com total informado${pendingCount ? ` · ${pendingCount} ainda sem total de tokens` : ''}.`
+    : 'Nenhuma Work Unit disponível para esta execução.';
+  document.querySelector('#usage').innerHTML = `<h2>Uso de tokens</h2><p class="usage-summary">${summary}</p><div class="usage-table"><div class="usage-row usage-head"><span>Worker / Work Unit / modelo</span><span>Tokens entrada</span><span>Tokens saída</span><span>Total</span></div>${rows.map(row => `<div class="usage-row"><span>${esc(row.agent || row.role || 'Worker')} · ${esc(row.work_unit_id)} · ${esc(row.model || 'Desconhecido')}</span><span>${esc(formatTokens(row.usage?.input_tokens))}</span><span>${esc(formatTokens(row.usage?.output_tokens))}</span><span>${esc(formatTokens(row.usage?.total_tokens))}</span></div>`).join('')}</div>`;
 }
+
 
 function acceptExecution(event, orchestrationId) {
   if (!orchestrationId || !event.execution_id) return;
@@ -273,7 +270,7 @@ function render() {
   document.querySelector('#review').textContent = values.filter(x => ['RETURNED','REVISION_REQUIRED','RECOVERY_REQUIRED','ACCEPTED_WITH_CONDITIONS'].includes(x.status) || ['RETURNED','ACCEPTED_WITH_CONDITIONS'].includes(x.verdict)).length;
   document.querySelector('#cards').innerHTML = agents.size ? orderedAgents.map((agent, agentIndex) => `<article class="card agent-card"><div class="top"><div><p class="section-kicker">Agente ${agentIndex + 1} de ${agents.size}</p><h2>${esc(agent.id)}</h2></div><span class="badge">${agent.work.length} Work Unit${agent.work.length === 1 ? '' : 's'}</span></div><p class="group-help">Agrupado por modelo e papel do agente. Em ordem cronológica.</p>${agent.work.sort((a,b) => (a.started_at || '').localeCompare(b.started_at || '')).map((x, index) => { const workerAge = heartbeatAgeSeconds(x.last_heartbeat_at); const workerLife = x.liveness_state ? `${x.liveness_state}${workerAge !== undefined ? ` · heartbeat há ${workerAge}s` : ''}` : 'Não informado'; return `<section class="work-unit"><p><strong>#${index + 1} · Work Unit</strong> · ${esc(x.work_unit_id)} <span class="badge">${esc(x.status || x.event_type)}</span></p><p class="work-outcome"><strong>Resultado:</strong> ${esc(workUnitOutcome(x, runLiveness))}</p><p class="time-line">Início: ${esc(formatTime(x.started_at))} · Última atualização: ${esc(formatTime(x.updated_at))} · ${esc(duration(x.started_at, x.updated_at))}</p><dl><dt>Modelo</dt><dd>${esc(x.model || 'Desconhecido')}${x.provider ? ` · ${esc(x.provider)}` : ''}</dd><dt>Tentativa / Wave</dt><dd>${esc(x.attempt ?? 'Desconhecida')} / ${esc(x.wave ?? 'Desconhecida')}</dd><dt>Skills</dt><dd>${esc((x.skills || []).length ? x.skills.join(', ') : 'Nenhuma informada')}</dd><dt>Vida do worker</dt><dd>${esc(workerLife)}</dd><dt>Verdict técnico</dt><dd>${esc(x.verdict || 'Desconhecido')}</dd></dl></section>`; }).join('')}</article>`).join('') : '<p class="empty">Nenhum agente nesta execução.</p>';
   renderFinalStatus();
-  usageReport();
+  tokenUsageReport();
 }
 
 function accept(event) {
