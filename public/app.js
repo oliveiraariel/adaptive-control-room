@@ -1,12 +1,14 @@
 import { chooseRunSelection, isLatestSelection } from './run-selection.js';
 
 const cards = new Map();
+const executions = new Map();
 let runs = [];
 let selectedRun;
 let followLatest = true;
 const STALE_AFTER_MS = 45_000;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const currentCards = () => [...cards.values()].filter(x => x.orchestration_id === selectedRun);
+const currentExecutions = () => [...executions.values()].filter(x => x.orchestration_id === selectedRun);
 const formatTime = value => value ? new Intl.DateTimeFormat('pt-BR', { dateStyle:'short', timeStyle:'medium' }).format(new Date(value)) : 'Horário desconhecido';
 const duration = (start, end) => start && end ? `${Math.max(0, Math.round((new Date(end)-new Date(start))/1000))}s` : 'duração desconhecida';
 const formatTokens = value => Number.isFinite(value) ? value.toLocaleString('pt-BR') : 'Desconhecido';
@@ -64,6 +66,11 @@ const finalStatusCopy = {
     detail: 'A orquestração foi cancelada antes de atingir uma conclusão aceita.',
     short: 'CANCELADO'
   },
+  PAUSED: {
+    title: 'ORQUESTRAÇÃO ADAPTIVE PAUSADA PELO DESENVOLVEDOR',
+    detail: 'A execução está preservada para retomada. Nenhum novo worker deve ser despachado enquanto o estado desejado permanecer pausado.',
+    short: 'PAUSADA'
+  },
   IN_PROGRESS: {
     title: 'ORQUESTRAÇÃO ADAPTIVE EM EXECUÇÃO — HEARTBEAT ATIVO',
     detail: 'O controlador possui prova de vida recente e a orquestração Adaptive ainda está em andamento.',
@@ -92,6 +99,7 @@ function deriveFinalStatus(orchestrationStatus, values, liveness) {
   if (orchestrationStatus === 'BLOCKED') return 'BLOCKED';
   if (orchestrationStatus === 'FAILED') return 'FAILED';
   if (orchestrationStatus === 'CANCELLED') return 'CANCELLED';
+  if (orchestrationStatus === 'PAUSED') return 'PAUSED';
   if (liveness === 'STALE') return 'STALE';
   if (liveness === 'LIVE') return 'IN_PROGRESS';
   const statuses = values.map(x => x.status).filter(Boolean);
@@ -111,7 +119,9 @@ function workUnitOutcome(work, runLiveness) {
   if (work.status === 'BLOCKED' || work.verdict === 'BLOCKED') return 'Não finalizado — bloqueado';
   if (work.status === 'FAILED') return 'Finalizado sem êxito — falha';
   if (work.status === 'CANCELLED') return 'Finalizado sem êxito — cancelado';
-  if (['RUNNING','DISPATCHED','EVALUATING','READY','WAITING'].includes(work.status)) {
+  if (work.status === 'WAITING') return 'Aguardando dependência / elegibilidade';
+  if (work.status === 'READY') return 'Pronto para despacho';
+  if (['RUNNING','DISPATCHED','EVALUATING'].includes(work.status)) {
     if (runLiveness === 'STALE') return 'Interrompido — sem prova de vida do controlador Adaptive';
     if (runLiveness === 'TERMINAL') return 'Encerrado sem conclusão desta Work Unit';
     return 'Em execução';
@@ -151,6 +161,10 @@ function updateRun(event, orchestrationId) {
       run.heartbeat_terminal = event.terminal === true || run.controller_state === 'TERMINAL';
     }
   }
+  if (event.event_type === 'orchestration_paused' && isLaterOrSame(event.timestamp, run.status_updated_at)) {
+    run.status='PAUSED';
+    run.status_updated_at=event.timestamp || run.status_updated_at;
+  }
   if (event.event_type === 'orchestration_terminalized' && isLaterOrSame(event.timestamp, run.status_updated_at)) {
     run.status=event.status || 'BLOCKED';
     run.status_updated_at=event.timestamp || run.status_updated_at;
@@ -174,6 +188,28 @@ function tokenUsageReport() {
     ? `Total de tokens reportados: <strong>${esc(formatTokens(totalReported))}</strong> · ${rowsWithTotal.length} de ${rows.length} Work Units com total informado${pendingCount ? ` · ${pendingCount} ainda sem total de tokens` : ''}.`
     : 'Nenhuma Work Unit disponível para esta execução.';
   document.querySelector('#usage').innerHTML = `<h2>Uso de tokens</h2><p class="usage-summary">${summary}</p><div class="usage-table"><div class="usage-row usage-head"><span>Worker / Work Unit / modelo</span><span>Tokens entrada</span><span>Tokens saída</span><span>Total</span></div>${rows.map(row => `<div class="usage-row"><span>${esc(row.agent || row.role || 'Worker')} · ${esc(row.work_unit_id)} · ${esc(row.model || 'Desconhecido')}</span><span>${esc(formatTokens(row.usage?.input_tokens))}</span><span>${esc(formatTokens(row.usage?.output_tokens))}</span><span>${esc(formatTokens(row.usage?.total_tokens))}</span></div>`).join('')}</div>`;
+}
+
+
+function acceptExecution(event, orchestrationId) {
+  if (!orchestrationId || !event.execution_id) return;
+  const key = `${orchestrationId}:${event.execution_id}`;
+  const previous = executions.get(key) || {};
+  const next = {
+    ...previous,
+    ...event,
+    orchestration_id: orchestrationId,
+    execution_id: event.execution_id,
+    work_unit_id: event.work_unit_id || previous.work_unit_id,
+    started_at: previous.started_at || event.timestamp,
+    updated_at: event.timestamp || previous.updated_at,
+    usage: {
+      ...(previous.usage || {}),
+      ...(event.usage || {}),
+    },
+  };
+  if (!Object.keys(next.usage || {}).length) delete next.usage;
+  executions.set(key, next);
 }
 
 function livenessDescription(run) {
@@ -226,9 +262,10 @@ function render() {
   const agents = new Map();
   values.forEach(work => { const id = work.agent || work.role || `agent:${work.work_unit_id}`; const agent = agents.get(id) || {id, work:[]}; agent.work.push(work); agents.set(id, agent); });
   const orderedAgents = [...agents.values()].sort((a,b) => (a.work[0]?.started_at || '').localeCompare(b.work[0]?.started_at || ''));
-  document.querySelector('#workers').textContent = agents.size;
+  const workerExecutions = currentExecutions();
+  document.querySelector('#workers').textContent = workerExecutions.length;
   const canBeActivelyRunning = !['STALE','TERMINAL'].includes(runLiveness);
-  document.querySelector('#running').textContent = canBeActivelyRunning ? values.filter(x => ['RUNNING','DISPATCHED','EVALUATING','READY'].includes(x.status)).length : 0;
+  document.querySelector('#running').textContent = canBeActivelyRunning ? values.filter(x => ['RUNNING','DISPATCHED','EVALUATING'].includes(x.status)).length : 0;
   document.querySelector('#completed').textContent = values.filter(x => ['COMPLETED','ACCEPTED'].includes(x.status) && (!x.verdict || x.verdict === 'ACCEPTED')).length;
   document.querySelector('#review').textContent = values.filter(x => ['RETURNED','REVISION_REQUIRED','RECOVERY_REQUIRED','ACCEPTED_WITH_CONDITIONS'].includes(x.status) || ['RETURNED','ACCEPTED_WITH_CONDITIONS'].includes(x.verdict)).length;
   document.querySelector('#cards').innerHTML = agents.size ? orderedAgents.map((agent, agentIndex) => `<article class="card agent-card"><div class="top"><div><p class="section-kicker">Agente ${agentIndex + 1} de ${agents.size}</p><h2>${esc(agent.id)}</h2></div><span class="badge">${agent.work.length} Work Unit${agent.work.length === 1 ? '' : 's'}</span></div><p class="group-help">Agrupado por modelo e papel do agente. Em ordem cronológica.</p>${agent.work.sort((a,b) => (a.started_at || '').localeCompare(b.started_at || '')).map((x, index) => { const workerAge = heartbeatAgeSeconds(x.last_heartbeat_at); const workerLife = x.liveness_state ? `${x.liveness_state}${workerAge !== undefined ? ` · heartbeat há ${workerAge}s` : ''}` : 'Não informado'; return `<section class="work-unit"><p><strong>#${index + 1} · Work Unit</strong> · ${esc(x.work_unit_id)} <span class="badge">${esc(x.status || x.event_type)}</span></p><p class="work-outcome"><strong>Resultado:</strong> ${esc(workUnitOutcome(x, runLiveness))}</p><p class="time-line">Início: ${esc(formatTime(x.started_at))} · Última atualização: ${esc(formatTime(x.updated_at))} · ${esc(duration(x.started_at, x.updated_at))}</p><dl><dt>Modelo</dt><dd>${esc(x.model || 'Desconhecido')}${x.provider ? ` · ${esc(x.provider)}` : ''}</dd><dt>Tentativa / Wave</dt><dd>${esc(x.attempt ?? 'Desconhecida')} / ${esc(x.wave ?? 'Desconhecida')}</dd><dt>Skills</dt><dd>${esc((x.skills || []).length ? x.skills.join(', ') : 'Nenhuma informada')}</dd><dt>Vida do worker</dt><dd>${esc(workerLife)}</dd><dt>Verdict técnico</dt><dd>${esc(x.verdict || 'Desconhecido')}</dd></dl></section>`; }).join('')}</article>`).join('') : '<p class="empty">Nenhum agente nesta execução.</p>';
@@ -239,6 +276,7 @@ function render() {
 function accept(event) {
   const orchestrationId = event.orchestration_id || (isLegacyWorkUnit(event) ? legacyId : undefined);
   if (!selectedRun && orchestrationId) selectedRun = orchestrationId;
+  acceptExecution(event, orchestrationId);
   if (!orchestrationId || !event.work_unit_id) {
     if (orchestrationId) updateRun(event, orchestrationId);
     renderRuns(); render(); return;

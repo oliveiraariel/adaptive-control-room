@@ -46,6 +46,10 @@ export class EventStore {
           run.heartbeat_terminal = event.terminal === true || run.controller_state === 'TERMINAL';
         }
       }
+      if (event.event_type === 'orchestration_paused' && isLaterOrSame(event.timestamp, run.status_updated_at)) {
+        run.status = 'PAUSED';
+        run.status_updated_at = event.timestamp || run.status_updated_at;
+      }
       if (event.event_type === 'orchestration_terminalized' && isLaterOrSame(event.timestamp, run.status_updated_at)) {
         run.status = event.status || 'BLOCKED';
         run.status_updated_at = event.timestamp || run.status_updated_at;
@@ -112,6 +116,7 @@ export const FINAL_STATUSES = Object.freeze({
   BLOCKED: 'BLOCKED',
   FAILED: 'FAILED',
   CANCELLED: 'CANCELLED',
+  PAUSED: 'PAUSED',
   UNKNOWN: 'UNKNOWN'
 });
 
@@ -157,6 +162,7 @@ export function deriveFinalStatus(orchestrationStatus, cards = [], liveness = RU
   if (orchestrationStatus === 'BLOCKED') return { status: FINAL_STATUSES.BLOCKED, source: 'orchestration' };
   if (orchestrationStatus === 'FAILED') return { status: FINAL_STATUSES.FAILED, source: 'orchestration' };
   if (orchestrationStatus === 'CANCELLED') return { status: FINAL_STATUSES.CANCELLED, source: 'orchestration' };
+  if (orchestrationStatus === 'PAUSED') return { status: FINAL_STATUSES.PAUSED, source: 'orchestration' };
   if (liveness === RUN_LIVENESS.STALE) return { status: FINAL_STATUSES.STALE, source: 'controller-heartbeat' };
   if (liveness === RUN_LIVENESS.LIVE) return { status: FINAL_STATUSES.IN_PROGRESS, source: 'controller-heartbeat' };
 
