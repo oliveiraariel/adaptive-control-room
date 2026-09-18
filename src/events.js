@@ -2,20 +2,25 @@ const EVENT_TYPES = new Set([
   'orchestration_started', 'work_unit_created', 'work_unit_ready', 'worker_dispatched',
   'worker_started', 'model_selected', 'work_unit_status_changed', 'worker_escalated',
   'evaluation_finalized', 'worker_heartbeat', 'worker_observer_pulse',
-  'worker_liveness_timeout', 'orchestration_heartbeat', 'orchestration_terminalized',
+  'worker_liveness_timeout', 'worker_recovered', 'work_unit_reconciled',
+  'recovery_strategy_analyzed', 'automatic_learning_triggered',
+  'automatic_learning_failed', 'orchestration_paused',
+  'orchestration_heartbeat', 'orchestration_terminalized',
   'orchestration_completed'
 ]);
 const STATUSES = new Set([
   'WAITING','READY','DISPATCHED','RUNNING','EVALUATING','ACCEPTED',
   'ACCEPTED_WITH_CONDITIONS','RETURNED','REVISION_REQUIRED','RECOVERY_REQUIRED',
-  'BLOCKED','FAILED','CANCELLED','COMPLETED','PARTIAL'
+  'BLOCKED','FAILED','CANCELLED','COMPLETED','PARTIAL','PAUSED'
 ]);
 const LIVENESS_STATES = new Set([
   'SUBMITTED','RUNNING','SUSPECT','COMPLETED','FAILED','CANCELLED',
-  'OBSERVATION_UNAVAILABLE'
+  'OBSERVATION_UNAVAILABLE','RECOVERED'
 ]);
 const CONTROLLER_STATES = new Set(['ACTIVE','TERMINAL']);
-const WORKER_LIVENESS_EVENTS = new Set(['worker_heartbeat','worker_observer_pulse','worker_liveness_timeout']);
+const WORKER_LIVENESS_EVENTS = new Set([
+  'worker_heartbeat','worker_observer_pulse','worker_liveness_timeout','worker_recovered'
+]);
 const TYPES = { string: 300, short: 120, list: 12 };
 const text = (v, max) => typeof v === 'string' ? v.slice(0, max) : undefined;
 const finiteNumber = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
@@ -49,6 +54,16 @@ export function projectEvent(input) {
     silence_seconds: finiteNumber(input.silence_seconds),
     action: text(input.action, TYPES.short),
     reason: text(input.reason, TYPES.string),
+    incident_id: text(input.incident_id, TYPES.short),
+    recovery_epoch: Number.isInteger(input.recovery_epoch) && input.recovery_epoch >= 0 ? input.recovery_epoch : undefined,
+    recommended_path_id: text(input.recommended_path_id, TYPES.short),
+    disposition: text(input.disposition, TYPES.short),
+    confidence: finiteNumber(input.confidence),
+    scope: text(input.scope, TYPES.short),
+    targets: Array.isArray(input.targets) ? input.targets.filter(x => typeof x === 'string').slice(0, TYPES.list).map(x => x.slice(0, TYPES.short)) : [],
+    reconciled_by_work_unit_id: text(input.reconciled_by_work_unit_id, TYPES.short),
+    runtime_candidate_recorded: typeof input.runtime_candidate_recorded === 'boolean' ? input.runtime_candidate_recorded : undefined,
+    failure_category: text(input.failure_category, TYPES.short),
     terminal: typeof input.terminal === 'boolean' ? input.terminal : undefined,
     usage: usage(input.usage), cost: cost(input.cost)
   };
