@@ -279,7 +279,7 @@ function renderRuns() {
   select.innerHTML = runs.map((run, index) => {
     const identity = runIdentity(run);
     const active = run.state === 'ACTIVE';
-    const position = active && index === 0 ? 'Atual' : 'Histórico';
+    const position = active ? (index === 0 ? 'Atual' : 'Ativa') : 'Histórico';
     const liveness = deriveSessionLiveness(run);
     const status = active
       ? (liveness === 'LIVE' ? 'LIGADA' : liveness === 'STALE' ? 'SEM VIDA' : 'ABERTA')
