@@ -182,8 +182,20 @@ export class EventStore {
       session = sessionId ? this.sessions.get(sessionId) : undefined;
     }
 
-    if (!session || session.state === 'CLOSED') {
-      session = this.#openOperationalSession(orchestrationId, event);
+    if (!session) {
+      const previousSessions = [...this.sessions.values()]
+        .filter(item => item.orchestration_id === orchestrationId)
+        .sort((a, b) => b.sequence - a.sequence);
+      const latestPrevious = previousSessions[0];
+
+      if (!latestPrevious || isOperationalSessionStartEvidence(event)) {
+        session = this.#openOperationalSession(orchestrationId, event);
+      } else {
+        // Late result/cleanup telemetry after an explicit stop belongs to the
+        // session that just ended. It must not look like the factory powered on
+        // again unless there is actual start/resume/supervisor/worker evidence.
+        session = latestPrevious;
+      }
       sessionId = session.operational_session_id;
     }
 
@@ -532,6 +544,20 @@ function mergeCard(previous, event, orchestrationId) {
   ])];
 
   return next;
+}
+
+export function isOperationalSessionStartEvidence(event) {
+  if (!event) return false;
+  if ([
+    'orchestration_admitted',
+    'orchestration_started',
+    'orchestration_supervisor_started',
+    'worker_dispatched',
+    'worker_started',
+  ].includes(event.event_type)) return true;
+  return event.event_type === 'orchestration_heartbeat'
+    && event.controller_state === 'ACTIVE'
+    && event.terminal !== true;
 }
 
 export function isOperationalSessionCloseEvent(event) {
