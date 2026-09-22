@@ -50,8 +50,8 @@ test('waiting work is not described as executing', async () => {
     app.indexOf('function workUnitOutcome'),
     app.indexOf('function mergeCard')
   );
-  assert.doesNotMatch(outcomeBlock, /READY.*Em execução/s);
-  assert.doesNotMatch(outcomeBlock, /WAITING.*Em execução/s);
+  assert.match(outcomeBlock, /work\.status === 'WAITING'.*Aguardando dependência \/ elegibilidade/s);
+  assert.match(outcomeBlock, /work\.status === 'READY'.*Pronto para despacho/s);
   assert.match(outcomeBlock, /ACTIVE_STATUSES\.has\(work\.status\)/);
 });
 
