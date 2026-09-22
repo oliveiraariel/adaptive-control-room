@@ -266,3 +266,60 @@ test('operational sessions reconstruct identically after store reload', async ()
   assert.equal(after.work_unit_count, 1);
   assert.equal(second.operationalSessionSnapshot(after.operational_session_id).length, 1);
 });
+
+
+test('resumed session inherits durable Work Units without inheriting old executions', async () => {
+  const store = await makeStore('inherit');
+  await store.append(projectEvent({
+    event_id: 'start-1',
+    event_type: 'ORCHESTRATION_STARTED',
+    orchestration_id: 'orch',
+    mode: 'project',
+    timestamp: '2026-09-21T08:00:00Z',
+  }));
+  await store.append(projectEvent({
+    event_id: 'wu-created',
+    event_type: 'WORK_UNIT_CREATED',
+    orchestration_id: 'orch',
+    work_unit_id: 'wu',
+    status: 'READY',
+    timestamp: '2026-09-21T08:01:00Z',
+  }));
+  await store.append(projectEvent({
+    event_id: 'worker-1',
+    event_type: 'WORKER_STARTED',
+    orchestration_id: 'orch',
+    work_unit_id: 'wu',
+    execution_id: 'exec-1',
+    attempt: 1,
+    status: 'RUNNING',
+    timestamp: '2026-09-21T08:02:00Z',
+  }));
+  await store.append(projectEvent({
+    event_id: 'pause',
+    event_type: 'ORCHESTRATION_PAUSED',
+    orchestration_id: 'orch',
+    status: 'PAUSED',
+    terminal: false,
+    timestamp: '2026-09-21T09:00:00Z',
+  }));
+  await store.append(projectEvent({
+    event_id: 'start-2',
+    event_type: 'ORCHESTRATION_STARTED',
+    orchestration_id: 'orch',
+    mode: 'project',
+    timestamp: '2026-09-21T13:00:00Z',
+  }));
+
+  const current = store.operationalSessions().find(item => item.state === 'ACTIVE');
+  assert.equal(current.sequence, 2);
+  assert.equal(current.work_unit_count, 1);
+  assert.equal(current.inherited_work_unit_count, 1);
+  assert.equal(current.execution_count, 0);
+
+  const inherited = store.operationalSessionSnapshot(current.operational_session_id)[0];
+  assert.equal(inherited.work_unit_id, 'wu');
+  assert.equal(inherited.inherited_from_previous_session, true);
+  assert.equal(inherited.origin_started_at, '2026-09-21T08:01:00Z');
+  assert.equal(inherited.started_at, '2026-09-21T13:00:00Z');
+});
