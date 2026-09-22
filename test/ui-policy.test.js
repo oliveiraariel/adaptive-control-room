@@ -26,18 +26,21 @@ test('token telemetry styling is present', async () => {
   assert.match(css, /\.usage-row/);
 });
 
-test('final-state UI is explicitly scoped to the Adaptive orchestration', async () => {
+test('final-state UI is explicitly scoped to the Adaptive operational session', async () => {
   const html = await readFile(indexUrl, 'utf8');
   const app = await readFile(appUrl, 'utf8');
-  assert.match(html, /Estado da orquestração Adaptive/i);
+  assert.match(html, /Estado da sessão operacional Adaptive/i);
   assert.doesNotMatch(app, /não há trabalho em segundo plano/i);
-  assert.match(app, /atividade externa do OpenClaw não é inferida/i);
+  assert.match(app, /O Control Room observa telemetria do Adaptive/i);
 });
 
-test('current run is visually distinguished from historical executions', async () => {
+test('current operational session is visually distinguished from historical sessions', async () => {
   const app = await readFile(appUrl, 'utf8');
-  assert.match(app, /index === 0 \? 'Atual'/);
+  const html = await readFile(indexUrl, 'utf8');
+  assert.match(html, /Sessão operacional Adaptive atual \/ histórico/);
+  assert.match(app, /Acompanhando automaticamente a sessão operacional atual/);
   assert.match(app, /Histórico selecionado · acompanhamento automático pausado/);
+  assert.match(app, /run\.state === 'ACTIVE'/);
 });
 
 test('waiting work is not described as executing', async () => {
@@ -45,22 +48,41 @@ test('waiting work is not described as executing', async () => {
   assert.match(app, /work\.status === 'WAITING'.*Aguardando dependência \/ elegibilidade/s);
   const outcomeBlock = app.slice(
     app.indexOf('function workUnitOutcome'),
-    app.indexOf('function refreshRunFinalStatus')
+    app.indexOf('function mergeCard')
   );
-  assert.doesNotMatch(outcomeBlock, /\['RUNNING','DISPATCHED','EVALUATING','READY','WAITING'\]/);
-  assert.match(outcomeBlock, /\['RUNNING','DISPATCHED','EVALUATING'\]/);
+  assert.match(outcomeBlock, /work\.status === 'WAITING'.*Aguardando dependência \/ elegibilidade/s);
+  assert.match(outcomeBlock, /work\.status === 'READY'.*Pronto para despacho/s);
+  assert.match(outcomeBlock, /ACTIVE_STATUSES\.has\(work\.status\)/);
 });
 
-test('worker counter is based on execution identity instead of logical agent grouping', async () => {
+test('primary counter represents unique Work Units instead of attempts or agents', async () => {
   const app = await readFile(appUrl, 'utf8');
-  assert.match(app, /currentExecutions\(\)/);
-  assert.match(app, /#workers'\)\.textContent = workerExecutions\.length/);
+  const html = await readFile(indexUrl, 'utf8');
+  assert.match(html, /id="workers">0<\/b><span>Work Units<\/span>/);
+  assert.match(app, /document\.querySelector\('#workers'\)\.textContent = values\.length/);
+  assert.doesNotMatch(app, /Agente \$\{agentIndex/);
 });
 
 
-test('orchestration picker distinguishes durable projects from unit executions', async () => {
+test('session picker distinguishes current operational run from historical runs', async () => {
   const app = await readFile(appUrl, 'utf8');
-  assert.match(app, /run\.kind === 'PROJECT' \? 'PROJETO' : 'UNITÁRIA'/);
-  assert.match(app, /Projeto Adaptive durável/);
-  assert.match(app, /Execução Adaptive unitária/);
+  assert.match(app, /RUN #/);
+  assert.match(app, /run\.state === 'ACTIVE'/);
+  assert.match(app, /Work Units únicas/);
+  assert.match(app, /execuções de Worker nesta RUN/);
+});
+
+
+test('recovery and zero-worker moments are not treated as operational session shutdown', async () => {
+  const app = await readFile(appUrl, 'utf8');
+  assert.match(app, /não transforma recovery, zero Workers momentâneo ou reinício de controller em uma nova RUN/i);
+  assert.match(app, /orchestration_paused/);
+  assert.match(app, /TRUE_TERMINAL_STATUSES/);
+});
+
+test('work cards represent logical Work Units and expose attempts as history metadata', async () => {
+  const app = await readFile(appUrl, 'utf8');
+  assert.match(app, /Work Unit \$\{index \+ 1\} de \$\{ordered\.length\}/);
+  assert.match(app, /Execuções nesta RUN/);
+  assert.match(app, /Tentativa \/ Wave atual/);
 });

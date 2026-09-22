@@ -3,10 +3,14 @@ const EVENT_TYPES = new Set([
   'work_unit_created', 'work_unit_ready', 'worker_dispatched',
   'worker_started', 'model_selected', 'work_unit_status_changed', 'worker_escalated',
   'evaluation_finalized', 'worker_heartbeat', 'worker_observer_pulse',
-  'worker_liveness_timeout', 'worker_recovered', 'work_unit_reconciled',
-  'recovery_strategy_analyzed', 'automatic_learning_triggered',
-  'automatic_learning_failed', 'orchestration_paused',
-  'orchestration_supervisor_started', 'recovery_plan_rejected', 'model_failover',
+  'worker_liveness_timeout', 'worker_soft_stall_observed',
+  'worker_recovered', 'work_unit_reconciled',
+  'recovery_strategy_analyzed', 'recovery_strategy_failed',
+  'work_unit_recovery_retry', 'work_unit_recovery_suspended',
+  'automatic_learning_triggered', 'automatic_learning_failed',
+  'orchestration_paused', 'orchestration_supervisor_started',
+  'recovery_plan_rejected', 'model_failover',
+  'orchestration_concurrency_adjusted', 'orchestration_recovery_yielded',
   'orchestration_heartbeat', 'orchestration_terminalized',
   'orchestration_completed'
 ]);
@@ -21,7 +25,8 @@ const LIVENESS_STATES = new Set([
 ]);
 const CONTROLLER_STATES = new Set(['ACTIVE','TERMINAL']);
 const WORKER_LIVENESS_EVENTS = new Set([
-  'worker_heartbeat','worker_observer_pulse','worker_liveness_timeout','worker_recovered'
+  'worker_heartbeat','worker_observer_pulse','worker_liveness_timeout',
+  'worker_soft_stall_observed','worker_recovered'
 ]);
 const TYPES = { string: 300, short: 120, list: 12 };
 const text = (v, max) => typeof v === 'string' ? v.slice(0, max) : undefined;
@@ -75,6 +80,15 @@ export function projectEvent(input) {
     runtime_candidate_recorded: typeof input.runtime_candidate_recorded === 'boolean' ? input.runtime_candidate_recorded : undefined,
     failure_category: text(input.failure_category, TYPES.short),
     terminal: typeof input.terminal === 'boolean' ? input.terminal : undefined,
+    elapsed_seconds: finiteNumber(input.elapsed_seconds),
+    concurrency_mode: text(input.concurrency_mode, TYPES.short),
+    configured_max_concurrency: Number.isInteger(input.configured_max_concurrency) && input.configured_max_concurrency >= 0 ? input.configured_max_concurrency : undefined,
+    effective_concurrency_limit: Number.isInteger(input.effective_concurrency_limit) && input.effective_concurrency_limit >= 0 ? input.effective_concurrency_limit : undefined,
+    ready_work_unit_count: Number.isInteger(input.ready_work_unit_count) && input.ready_work_unit_count >= 0 ? input.ready_work_unit_count : undefined,
+    active_execution_count: Number.isInteger(input.active_execution_count) && input.active_execution_count >= 0 ? input.active_execution_count : undefined,
+    soft_stalled_worker_count: Number.isInteger(input.soft_stalled_worker_count) && input.soft_stalled_worker_count >= 0 ? input.soft_stalled_worker_count : undefined,
+    stalled_recovery_cycles: Number.isInteger(input.stalled_recovery_cycles) && input.stalled_recovery_cycles >= 0 ? input.stalled_recovery_cycles : undefined,
+    result_ref: text(input.result_ref, TYPES.string),
     usage: usage(input.usage), cost: cost(input.cost)
   };
   if (!event.orchestration_id && !event.work_unit_id) throw new Error('correlation identifier required');
