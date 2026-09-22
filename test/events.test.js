@@ -231,3 +231,41 @@ test('accepts recovery-plan rejection and model failover telemetry', () => {
   assert.equal(failover.to_model, 'model-b');
   assert.equal(failover.runtime_attempt, 2);
 });
+
+
+test('accepts current progressive recovery and throughput telemetry', () => {
+  const retry = projectEvent({
+    event_type: 'WORK_UNIT_RECOVERY_RETRY',
+    orchestration_id: 'orch',
+    work_unit_id: 'wu',
+    status: 'REVISION_REQUIRED',
+    stalled_recovery_cycles: 2,
+    result_ref: '.adaptive/runs/orch/wu/result',
+  });
+  const concurrency = projectEvent({
+    event_type: 'ORCHESTRATION_CONCURRENCY_ADJUSTED',
+    orchestration_id: 'orch',
+    concurrency_mode: 'AUTO',
+    configured_max_concurrency: 4,
+    effective_concurrency_limit: 5,
+    ready_work_unit_count: 8,
+    active_execution_count: 4,
+    soft_stalled_worker_count: 1,
+  });
+  const stalled = projectEvent({
+    event_type: 'WORKER_SOFT_STALL_OBSERVED',
+    orchestration_id: 'orch',
+    work_unit_id: 'wu',
+    execution_id: 'exec',
+    status: 'RUNNING',
+    elapsed_seconds: 92.5,
+  });
+
+  assert.equal(retry.event_type, 'work_unit_recovery_retry');
+  assert.equal(retry.stalled_recovery_cycles, 2);
+  assert.equal(retry.result_ref, '.adaptive/runs/orch/wu/result');
+  assert.equal(concurrency.concurrency_mode, 'AUTO');
+  assert.equal(concurrency.effective_concurrency_limit, 5);
+  assert.equal(stalled.event_type, 'worker_soft_stall_observed');
+  assert.equal(stalled.elapsed_seconds, 92.5);
+});
