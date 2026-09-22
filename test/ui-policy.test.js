@@ -26,12 +26,12 @@ test('token telemetry styling is present', async () => {
   assert.match(css, /\.usage-row/);
 });
 
-test('final-state UI is explicitly scoped to the Adaptive orchestration', async () => {
+test('final-state UI is explicitly scoped to the Adaptive operational session', async () => {
   const html = await readFile(indexUrl, 'utf8');
   const app = await readFile(appUrl, 'utf8');
-  assert.match(html, /Estado da orquestração Adaptive/i);
+  assert.match(html, /Estado da sessão operacional Adaptive/i);
   assert.doesNotMatch(app, /não há trabalho em segundo plano/i);
-  assert.match(app, /atividade externa do OpenClaw não é inferida/i);
+  assert.match(app, /O Control Room observa telemetria do Adaptive/i);
 });
 
 test('current operational session is visually distinguished from historical sessions', async () => {
@@ -48,10 +48,11 @@ test('waiting work is not described as executing', async () => {
   assert.match(app, /work\.status === 'WAITING'.*Aguardando dependência \/ elegibilidade/s);
   const outcomeBlock = app.slice(
     app.indexOf('function workUnitOutcome'),
-    app.indexOf('function refreshRunFinalStatus')
+    app.indexOf('function mergeCard')
   );
-  assert.doesNotMatch(outcomeBlock, /\['RUNNING','DISPATCHED','EVALUATING','READY','WAITING'\]/);
-  assert.match(outcomeBlock, /\['RUNNING','DISPATCHED','EVALUATING'\]/);
+  assert.doesNotMatch(outcomeBlock, /READY.*Em execução/s);
+  assert.doesNotMatch(outcomeBlock, /WAITING.*Em execução/s);
+  assert.match(outcomeBlock, /ACTIVE_STATUSES\.has\(work\.status\)/);
 });
 
 test('primary counter represents unique Work Units instead of attempts or agents', async () => {
