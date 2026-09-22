@@ -71,6 +71,9 @@ export class EventStore {
         ),
         final_status_source: session.state === 'CLOSED' ? final.source : 'operational-session',
         work_unit_count: cards.length,
+        inherited_work_unit_count: cards.filter(
+          card => card.inherited_from_previous_session === true
+        ).length,
         execution_count: executions.length,
         active_work_unit_count: counts.running,
         completed_work_unit_count: counts.completed,
@@ -241,6 +244,27 @@ export class EventStore {
     };
     this.sessions.set(sessionId, session);
     this.openSessionByOrchestration.set(orchestrationId, sessionId);
+
+    // A new operational day resumes the same durable Work Graph. Carry the
+    // latest logical Work Unit state forward as inherited session context,
+    // while execution attempts remain scoped to the new RUN.
+    if (sequence > 1) {
+      for (const card of this.snapshot(orchestrationId)) {
+        const inherited = {
+          ...card,
+          operational_session_id: sessionId,
+          inherited_from_previous_session: true,
+          origin_started_at: card.origin_started_at || card.started_at,
+          started_at: event.timestamp,
+          updated_at: event.timestamp,
+        };
+        this.sessionCards.set(
+          `${sessionId}:${card.work_unit_id}`,
+          inherited
+        );
+      }
+    }
+
     return session;
   }
 
