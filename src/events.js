@@ -12,7 +12,9 @@ const EVENT_TYPES = new Set([
   'recovery_plan_rejected', 'model_failover',
   'orchestration_concurrency_adjusted', 'orchestration_recovery_yielded',
   'orchestration_heartbeat', 'orchestration_terminalized',
-  'orchestration_completed'
+  'orchestration_completed',
+  'checkpoint_reconciliation_detected', 'checkpoint_reconciliation_classified',
+  'checkpoint_reconciliation_persisted'
 ]);
 const STATUSES = new Set([
   'WAITING','READY','DISPATCHED','RUNNING','EVALUATING','ACCEPTED',
@@ -61,6 +63,9 @@ export function projectEvent(input) {
     silence_seconds: finiteNumber(input.silence_seconds),
     action: text(input.action, TYPES.short),
     reason: text(input.reason, TYPES.string),
+    classification: text(input.classification, TYPES.short),
+    report_id: text(input.report_id, TYPES.short),
+    checkpoint_digest: text(input.checkpoint_digest, TYPES.short),
     mode: text(input.mode, TYPES.short),
     work_unit_count: Number.isInteger(input.work_unit_count) && input.work_unit_count >= 0 ? input.work_unit_count : undefined,
     recovered: typeof input.recovered === 'boolean' ? input.recovered : undefined,

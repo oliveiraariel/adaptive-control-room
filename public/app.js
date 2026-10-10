@@ -2,6 +2,7 @@ import { chooseRunSelection, isLatestSelection, runIdentity } from './run-select
 
 const cards = new Map();
 const executions = new Map();
+let checkpointAdministrations = [];
 let runs = [];
 let selectedRun;
 let followLatest = true;
@@ -59,6 +60,9 @@ const currentCards = () => [...cards.values()].filter(
 );
 const currentExecutions = () => [...executions.values()].filter(
   execution => execution.operational_session_id === selectedRun
+);
+const currentCheckpointAdministrations = () => checkpointAdministrations.filter(
+  event => event.orchestration_id === currentSession()?.orchestration_id
 );
 
 function sortRuns() {
@@ -240,6 +244,13 @@ function accept(event) {
   updateSession(event);
   acceptExecution(event);
 
+  if (event.event_type?.startsWith('checkpoint_reconciliation_')) {
+    const identity = event.event_id || `${event.orchestration_id}:${event.timestamp}:${event.event_type}`;
+    if (!checkpointAdministrations.some(item => (item.event_id || `${item.orchestration_id}:${item.timestamp}:${item.event_type}`) === identity)) {
+      checkpointAdministrations.push(event);
+    }
+  }
+
   if (event.work_unit_id) {
     const key = `${sessionId}:${event.work_unit_id}`;
     const previous = cards.get(key) || {};
@@ -401,7 +412,21 @@ function render() {
     : '<p class="empty">Nenhuma Work Unit observada nesta sessão operacional.</p>';
 
   renderSessionStatus();
+  renderCheckpointAdministration();
   tokenUsageReport();
+}
+
+function renderCheckpointAdministration() {
+  const rows = currentCheckpointAdministrations();
+  const content = rows.length
+    ? `<div class="administration-list">${rows.map(row => `<article class="administration-row">
+        <div><strong>${esc(row.action || row.event_type)}</strong><span>${esc(row.classification || 'Sem classificação')}</span></div>
+        <p>${esc(row.reason || 'Sem justificativa estruturada')} · ${esc(formatTime(row.timestamp))}</p>
+        <p class="administration-meta">Relatório: ${esc(row.report_id || 'ainda não persistido')} · Checkpoint: ${esc(row.checkpoint_digest || 'não informado')}</p>
+      </article>`).join('')}</div>`
+    : '<p class="usage-summary">Nenhuma reconciliação de checkpoint registrada para esta orquestração.</p>';
+  document.querySelector('#administration').innerHTML =
+    `<h2>Administração de checkpoints</h2><p class="usage-summary">Eventos auditáveis de detecção, classificação e persistência — separados das Work Units.</p>${content}`;
 }
 
 function tokenUsageReport() {
@@ -443,6 +468,7 @@ fetch('/api/snapshot')
         execution
       );
     }
+    checkpointAdministrations = snapshot.checkpoint_administrations || [];
 
     followLatest = true;
     selectedRun = chooseRunSelection(runs, undefined, followLatest);

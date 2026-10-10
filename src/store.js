@@ -44,6 +44,17 @@ export class EventStore {
     );
   }
 
+  checkpointAdministrations(orchestrationId) {
+    return this.events
+      .filter(event => !orchestrationId || event.orchestration_id === orchestrationId)
+      .filter(event => [
+        'checkpoint_reconciliation_detected',
+        'checkpoint_reconciliation_classified',
+        'checkpoint_reconciliation_persisted',
+      ].includes(event.event_type))
+      .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+  }
+
   operationalSessionSnapshot(sessionId) {
     return [...this.sessionCards.values()].filter(
       card => !sessionId || card.operational_session_id === sessionId
