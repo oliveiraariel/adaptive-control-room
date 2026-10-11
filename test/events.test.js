@@ -269,3 +269,35 @@ test('accepts current progressive recovery and throughput telemetry', () => {
   assert.equal(stalled.event_type, 'worker_soft_stall_observed');
   assert.equal(stalled.elapsed_seconds, 92.5);
 });
+
+
+test('projects governed takeover state without terminalizing run or exposing prompts', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'control-room-takeover-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+  for (const entry of [
+    { event_id: 'start', event_type: 'ORCHESTRATION_STARTED',
+      orchestration_id: 'orch', status: 'RUNNING' },
+    { event_id: 'worker', event_type: 'WORKER_STARTED', orchestration_id: 'orch',
+      work_unit_id: 'wu', execution_id: 'exec-old', status: 'RUNNING' },
+    { event_id: 'takeover-requested', event_type: 'GOVERNED_TAKEOVER_REQUESTED',
+      orchestration_id: 'orch', work_unit_id: 'wu', mode: 'direct',
+      actor: 'operator', prompt: 'secret', token: 'secret' },
+    { event_id: 'takeover-applied', event_type: 'GOVERNED_TAKEOVER_APPLIED',
+      orchestration_id: 'orch', work_unit_id: 'wu', mode: 'direct',
+      actor: 'operator', status: 'REVISION_REQUIRED' },
+    { event_id: 'new-executor', event_type: 'WORKER_DISPATCHED',
+      orchestration_id: 'orch', work_unit_id: 'wu', execution_id: 'exec-owner',
+      status: 'DISPATCHED' },
+    { event_id: 'takeover-completed', event_type: 'GOVERNED_TAKEOVER_COMPLETED',
+      orchestration_id: 'orch', work_unit_id: 'wu', mode: 'direct',
+      actor: 'operator', status: 'COMPLETED' },
+  ]) await store.append(projectEvent(entry));
+  assert.equal(store.snapshot('orch').length, 1);
+  const card = store.snapshot('orch')[0];
+  assert.equal(card.takeover_state, 'COMPLETED');
+  assert.equal(card.takeover_mode, 'direct');
+  assert.equal(card.takeover_actor, 'operator');
+  assert.equal(card.prompt, undefined);
+  assert.equal(card.token, undefined);
+  assert.equal(store.operationalSessions().length, 1);
+});
