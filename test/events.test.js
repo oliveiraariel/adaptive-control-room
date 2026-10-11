@@ -22,6 +22,40 @@ test('accepts the producer work-unit-ready lifecycle event', () => {
   assert.equal(result.status, 'READY');
 });
 
+test('accepts sanitized checkpoint-administration lifecycle events', () => {
+  const result = projectEvent({
+    event_type: 'CHECKPOINT_RECONCILIATION_PERSISTED',
+    orchestration_id: 'orch',
+    classification: 'HUMAN_DECISION_REQUIRED',
+    action: 'PAUSE',
+    reason: 'workspace-dirty',
+    report_id: 'report-1',
+    checkpoint_digest: 'a'.repeat(64),
+    prompt: 'must not persist',
+  });
+  assert.equal(result.event_type, 'checkpoint_reconciliation_persisted');
+  assert.equal(result.classification, 'HUMAN_DECISION_REQUIRED');
+  assert.equal(result.action, 'PAUSE');
+  assert.equal(result.report_id, 'report-1');
+  assert.equal(result.prompt, undefined);
+});
+
+test('projects checkpoint administration separately from Work Unit cards', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'control-room-checkpoint-admin-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+  await store.append(projectEvent({
+    event_id: 'checkpoint-hold',
+    event_type: 'CHECKPOINT_RECONCILIATION_PERSISTED',
+    orchestration_id: 'orch',
+    classification: 'HUMAN_DECISION_REQUIRED',
+    action: 'PAUSE',
+    reason: 'workspace-dirty',
+  }));
+  assert.equal(store.snapshot('orch').length, 0);
+  assert.equal(store.checkpointAdministrations('orch').length, 1);
+  assert.equal(store.checkpointAdministrations('orch')[0].action, 'PAUSE');
+});
+
 test('aggregates out-of-order lifecycle events into one current card', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'control-room-'));
   const path = join(dir, 'events.jsonl');
