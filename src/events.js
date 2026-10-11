@@ -14,7 +14,9 @@ const EVENT_TYPES = new Set([
   'orchestration_heartbeat', 'orchestration_terminalized',
   'orchestration_completed',
   'governed_takeover_requested', 'governed_takeover_applied',
-  'governed_takeover_completed'
+  'governed_takeover_completed',
+  'checkpoint_reconciliation_detected', 'checkpoint_reconciliation_classified',
+  'checkpoint_reconciliation_persisted'
 ]);
 const STATUSES = new Set([
   'WAITING','READY','DISPATCHED','RUNNING','EVALUATING','ACCEPTED',
@@ -64,6 +66,9 @@ export function projectEvent(input) {
     action: text(input.action, TYPES.short),
     reason: text(input.reason, TYPES.string),
     actor: text(input.actor, TYPES.short),
+    classification: text(input.classification, TYPES.short),
+    report_id: text(input.report_id, TYPES.short),
+    checkpoint_digest: text(input.checkpoint_digest, TYPES.short),
     mode: text(input.mode, TYPES.short),
     work_unit_count: Number.isInteger(input.work_unit_count) && input.work_unit_count >= 0 ? input.work_unit_count : undefined,
     recovered: typeof input.recovered === 'boolean' ? input.recovered : undefined,
