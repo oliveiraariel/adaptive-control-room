@@ -55,6 +55,7 @@ const server = createServer(async (req, res) => {
       operational_sessions:store.operationalSessions(),
       session_cards:store.operationalSessionSnapshot(),
       session_executions:store.operationalSessionExecutions(),
+      checkpoint_administrations:store.checkpointAdministrations(),
     });
     if (req.method === 'GET' && req.url === '/api/events/stream') {
       res.writeHead(200, {'content-type':'text/event-stream','cache-control':'no-cache','connection':'keep-alive'});
