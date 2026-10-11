@@ -547,6 +547,16 @@ function mergeCard(previous, event, orchestrationId) {
       : previous.cost,
   };
 
+  if (event.event_type?.startsWith('governed_takeover_')) {
+    next.takeover_state = ({
+      governed_takeover_requested: 'REQUESTED',
+      governed_takeover_applied: 'APPLIED',
+      governed_takeover_completed: 'COMPLETED',
+    })[event.event_type];
+    next.takeover_mode = event.mode || previous.takeover_mode;
+    next.takeover_actor = event.actor || previous.takeover_actor;
+  }
+
   if (!next.cost || !Object.keys(next.cost).length) delete next.cost;
 
   if (

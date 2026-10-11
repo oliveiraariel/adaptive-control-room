@@ -395,6 +395,9 @@ function render() {
             <dt>Skills</dt><dd>${esc((work.skills || []).length ? work.skills.join(', ') : 'Nenhuma informada')}</dd>
             <dt>Vida do Worker</dt><dd>${esc(workerLife)}</dd>
             <dt>Verdict técnico</dt><dd>${esc(work.verdict || 'Desconhecido')}</dd>
+            <dt>Retomada governada</dt><dd>${work.takeover_state ? esc(
+              `${work.takeover_state} · ${work.takeover_mode || 'estratégia'} · ${work.takeover_actor || 'Adaptive'}`
+            ) : 'Nenhuma intervenção registrada'}</dd>
           </dl>
         </article>`;
       }).join('')
