@@ -6,6 +6,28 @@ let checkpointAdministrations = [];
 let runs = [];
 let selectedRun;
 let followLatest = true;
+const SELECTION_STORAGE_KEY = 'adaptive-control-room:session-selection:v1';
+
+function readSelectionPreference() {
+  try {
+    const preference = JSON.parse(localStorage.getItem(SELECTION_STORAGE_KEY) || 'null');
+    if (!preference || typeof preference !== 'object') return null;
+    return {
+      selectedRun: typeof preference.selectedRun === 'string' ? preference.selectedRun : undefined,
+      followLatest: preference.followLatest !== false,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveSelectionPreference() {
+  try {
+    localStorage.setItem(SELECTION_STORAGE_KEY, JSON.stringify({ selectedRun, followLatest }));
+  } catch {
+    // Browser privacy settings may disable storage; in-memory selection still works.
+  }
+}
 
 const STALE_AFTER_MS = 45_000;
 const TRUE_TERMINAL_STATUSES = new Set(['COMPLETED','ACCEPTED','PARTIAL','BLOCKED','FAILED','CANCELLED']);
@@ -67,8 +89,12 @@ const currentCheckpointAdministrations = () => checkpointAdministrations.filter(
 );
 
 function sortRuns() {
+  // A genuinely live run leads; stale/unknown ACTIVE sessions cannot outrank
+  // a newer terminal run merely because their close event was not observed.
   runs.sort((a, b) => {
-    if (a.state !== b.state) return a.state === 'ACTIVE' ? -1 : 1;
+    const aLive = a.state === 'ACTIVE' && deriveSessionLiveness(a) === 'LIVE';
+    const bLive = b.state === 'ACTIVE' && deriveSessionLiveness(b) === 'LIVE';
+    if (aLive !== bLive) return aLive ? -1 : 1;
     const byTime = (b.last_timestamp || '').localeCompare(a.last_timestamp || '');
     return byTime || (b.sequence || 0) - (a.sequence || 0);
   });
@@ -291,13 +317,15 @@ function renderRuns() {
   select.innerHTML = runs.map((run, index) => {
     const identity = runIdentity(run);
     const active = run.state === 'ACTIVE';
-    const position = active ? (index === 0 ? 'Atual' : 'Ativa') : 'Histórico';
+    const position = index === 0 ? 'Mais recente' : 'Histórico';
     const liveness = deriveSessionLiveness(run);
     const status = active
       ? (liveness === 'LIVE' ? 'LIGADA' : liveness === 'STALE' ? 'SEM VIDA' : 'ABERTA')
-      : 'ENCERRADA';
+      : esc(run.status || run.close_reason || 'ENCERRADA');
     const cardsForRun = [...cards.values()].filter(card => card.operational_session_id === identity);
-    return `<option value="${esc(identity)}">${position} · RUN #${esc(run.sequence || '?')} · ${esc(status)} · ${cardsForRun.length} Work Units</option>`;
+    const runDate = formatTime(run.started_at || run.last_timestamp);
+    const orchestrationShort = String(run.orchestration_id || '?').slice(0, 12);
+    return `<option value="${esc(identity)}">${position} · ${esc(runDate)} · ${esc(orchestrationShort)} · RUN #${esc(run.sequence || '?')} · ${esc(status)} · ${cardsForRun.length} Work Units</option>`;
   }).join('');
 
   if (selectedRun) select.value = selectedRun;
@@ -452,6 +480,7 @@ function tokenUsageReport() {
 document.querySelector('#orchestration').addEventListener('change', event => {
   selectedRun = event.target.value;
   followLatest = isLatestSelection(runs, selectedRun);
+  saveSelectionPreference();
   renderRuns();
   render();
 });
@@ -475,8 +504,14 @@ fetch('/api/snapshot')
 
     checkpointAdministrations = snapshot.checkpoint_administrations || [];
 
-    followLatest = true;
-    selectedRun = chooseRunSelection(runs, undefined, followLatest);
+    sortRuns();
+    const preference = readSelectionPreference();
+    followLatest = preference?.followLatest ?? true;
+    selectedRun = chooseRunSelection(runs, preference?.selectedRun, followLatest);
+    if (preference?.selectedRun && preference.selectedRun !== selectedRun) {
+      followLatest = true;
+      saveSelectionPreference();
+    }
     renderRuns();
     render();
 

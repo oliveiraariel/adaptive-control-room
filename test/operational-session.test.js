@@ -323,3 +323,81 @@ test('resumed session inherits durable Work Units without inheriting old executi
   assert.equal(inherited.origin_started_at, '2026-09-21T08:01:00Z');
   assert.equal(inherited.started_at, '2026-09-21T13:00:00Z');
 });
+
+test('newer terminal run remains first ahead of stale open sessions, including after reload', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'acr-session-terminal-history-'));
+  const file = join(dir, 'events.jsonl');
+  const store = new EventStore(file);
+
+  await store.append(projectEvent({
+    event_id: 'old-start', event_type: 'ORCHESTRATION_STARTED',
+    orchestration_id: 'old', mode: 'project',
+    timestamp: '2026-10-11T08:48:24Z',
+  }));
+  await store.append(projectEvent({
+    event_id: 'old-wu', event_type: 'WORK_UNIT_STATUS_CHANGED',
+    orchestration_id: 'old', work_unit_id: 'wu:old', status: 'REVISION_REQUIRED',
+    timestamp: '2026-10-11T08:48:25Z',
+  }));
+  await store.append(projectEvent({
+    event_id: 'new-start', event_type: 'ORCHESTRATION_STARTED',
+    orchestration_id: 'new', mode: 'project',
+    timestamp: '2026-10-13T15:55:35Z',
+  }));
+  for (let i = 5; i <= 14; i++) {
+    await store.append(projectEvent({
+      event_id: `new-T${i}`, event_type: 'WORK_UNIT_STATUS_CHANGED',
+      orchestration_id: 'new', work_unit_id: `T${String(i).padStart(2, '0')}`,
+      status: 'COMPLETED', verdict: 'ACCEPTED',
+      timestamp: '2026-10-13T17:35:00Z',
+    }));
+  }
+  await store.append(projectEvent({
+    event_id: 'new-terminal', event_type: 'ORCHESTRATION_TERMINALIZED',
+    orchestration_id: 'new', status: 'COMPLETED', terminal: true,
+    timestamp: '2026-10-13T17:39:00Z',
+  }));
+  const runs = store.operationalSessions();
+  assert.equal(runs.length, 2);
+  assert.equal(runs[0].orchestration_id, 'new');
+  assert.equal(runs[0].state, 'CLOSED');
+  assert.equal(runs[0].work_unit_count, 10);
+  assert.equal(runs[0].completed_work_unit_count, 10);
+  assert.equal(runs[1].orchestration_id, 'old');
+
+  const reloaded = new EventStore(file);
+  await reloaded.load();
+  const after = reloaded.operationalSessions();
+  assert.equal(after[0].orchestration_id, 'new');
+  assert.equal(after[0].work_unit_count, 10);
+  assert.equal(reloaded.operationalSessionSnapshot(after[0].operational_session_id).length, 10);
+  assert.equal(after[1].orchestration_id, 'old');
+});
+
+test('explicitly live old controller still takes priority over more recent terminal history', async () => {
+  const store = await makeStore('live-priority');
+  const now = new Date();
+  const recent = new Date(Date.now() - 15_000).toISOString();
+  await store.append(projectEvent({
+    event_id: 'old-start', event_type: 'ORCHESTRATION_STARTED',
+    orchestration_id: 'live', mode: 'project',
+    timestamp: '2026-10-11T08:48:24Z',
+  }));
+  await store.append(projectEvent({
+    event_id: 'terminal-start', event_type: 'ORCHESTRATION_STARTED',
+    orchestration_id: 'completed', mode: 'project',
+    timestamp: '2026-10-13T12:00:00Z',
+  }));
+  await store.append(projectEvent({
+    event_id: 'terminal-close', event_type: 'ORCHESTRATION_TERMINALIZED',
+    orchestration_id: 'completed', status: 'COMPLETED', terminal: true,
+    timestamp: '2026-10-13T13:00:00Z',
+  }));
+  await store.append(projectEvent({
+    event_id: 'live-heartbeat', event_type: 'ORCHESTRATION_HEARTBEAT',
+    orchestration_id: 'live', controller_state: 'ACTIVE',
+    heartbeat_sequence: 1, last_heartbeat_at: Date.now() / 1000,
+    timestamp: recent,
+  }));
+  assert.equal(store.operationalSessions()[0].orchestration_id, 'live');
+});
