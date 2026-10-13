@@ -86,3 +86,15 @@ test('work cards represent logical Work Units and expose attempts as history met
   assert.match(app, /Execuções nesta RUN/);
   assert.match(app, /Tentativa \/ Wave atual/);
 });
+
+test('session picker identifies historical runs by timestamp and orchestration and restores manual choice', async () => {
+  const app = await readFile(appUrl, 'utf8');
+  assert.match(app, /SELECTION_STORAGE_KEY/);
+  assert.match(app, /localStorage\.getItem/);
+  assert.match(app, /localStorage\.setItem/);
+  assert.match(app, /const preference = readSelectionPreference\(\)/);
+  assert.match(app, /runDate = formatTime\(run\.started_at/);
+  assert.match(app, /orchestrationShort = String\(run\.orchestration_id/);
+  assert.match(app, /aLive !== bLive/);
+  assert.match(app, /Mais recente/);
+});
