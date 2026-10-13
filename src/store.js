@@ -94,10 +94,14 @@ export class EventStore {
       };
     });
 
+    // Genuine live controllers lead. A stale/unknown ACTIVE session must not
+    // hide a newer COMPLETED/PARTIAL/PAUSED session from historical discovery.
     return rows.sort((a, b) => {
-      if (a.state !== b.state) return a.state === 'ACTIVE' ? -1 : 1;
+      const aLive = a.state === 'ACTIVE' && a.liveness === RUN_LIVENESS.LIVE;
+      const bLive = b.state === 'ACTIVE' && b.liveness === RUN_LIVENESS.LIVE;
+      if (aLive !== bLive) return aLive ? -1 : 1;
       const byTimestamp = (b.last_timestamp || '').localeCompare(a.last_timestamp || '');
-      return byTimestamp || b.sequence - a.sequence;
+      return byTimestamp || (b.sequence || 0) - (a.sequence || 0);
     });
   }
 
