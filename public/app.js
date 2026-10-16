@@ -325,7 +325,7 @@ function livenessDescription(run) {
 function renderRuns() {
   sortRuns();
   syncSelectedRun();
-  const select = document.querySelector('#orchestration');
+  const picker = document.querySelector('#orchestration');
   const options = runs.map((run, index) => {
     const identity = runIdentity(run);
     const active = run.state === 'ACTIVE';
@@ -343,29 +343,29 @@ function renderRuns() {
     };
   });
 
-  // Reconcile options in place. Replacing the option list while a user is
-  // browsing the native picker closes it and can discard an in-progress choice.
+  // Reconcile buttons in place. Telemetry must not replace the open picker.
   for (let index = 0; index < options.length; index += 1) {
     const desired = options[index];
-    let option = select.options[index];
-    if (!option || option.value !== desired.value) {
-      option = [...select.options].find(item => item.value === desired.value);
+    let option = picker.children[index];
+    if (!option || option.dataset.runId !== desired.value) {
+      option = [...picker.children].find(item => item.dataset.runId === desired.value);
       if (option) {
-        select.insertBefore(option, select.options[index] || null);
+        picker.insertBefore(option, picker.children[index] || null);
       } else {
-        option = document.createElement('option');
-        option.value = desired.value;
-        select.insertBefore(option, select.options[index] || null);
+        option = document.createElement('button');
+        option.type = 'button';
+        option.className = 'session-option';
+        option.setAttribute('role', 'option');
+        option.dataset.runId = desired.value;
+        picker.insertBefore(option, picker.children[index] || null);
       }
     }
+    option.setAttribute('aria-selected', String(selectedRun === desired.value));
+    option.tabIndex = selectedRun === desired.value ? 0 : -1;
     if (option.textContent !== desired.label) option.textContent = desired.label;
   }
-  while (select.options.length > options.length) {
-    select.remove(select.options.length - 1);
-  }
-
-  if (selectedRun && document.activeElement !== select && select.value !== selectedRun) {
-    select.value = selectedRun;
+  while (picker.children.length > options.length) {
+    picker.lastElementChild.remove();
   }
   const run = currentSession();
   if (!run) {
@@ -515,12 +515,20 @@ function tokenUsageReport() {
     `<h2>Uso de tokens</h2><p class="usage-summary">${summary}</p><div class="usage-table"><div class="usage-row usage-head"><span>Work Unit / modelo</span><span>Tokens entrada</span><span>Tokens saída</span><span>Total</span></div>${rows.map(row => `<div class="usage-row"><span>${esc(row.work_unit_id)} · ${esc(row.model || 'Desconhecido')}</span><span>${esc(formatTokens(row.usage?.input_tokens))}</span><span>${esc(formatTokens(row.usage?.output_tokens))}</span><span>${esc(formatTokens(row.usage?.total_tokens))}</span></div>`).join('')}</div>`;
 }
 
-document.querySelector('#orchestration').addEventListener('change', event => {
-  selectedRun = event.target.value;
+document.querySelector('#orchestration').addEventListener('click', event => {
+  const button = event.target.closest('[data-run-id]');
+  if (!button) return;
+  selectedRun = button.dataset.runId;
   followLatest = isLatestSelection(runs, selectedRun);
   saveSelectionPreference();
   renderRuns();
   render();
+});
+
+document.querySelector('#session-picker').addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  event.currentTarget.open = false;
+  event.currentTarget.querySelector('summary').focus();
 });
 
 fetch('/api/snapshot')
@@ -554,10 +562,15 @@ fetch('/api/snapshot')
     render();
 
     document.querySelector('#connection').textContent = 'Snapshot carregado · conectando ao stream ao vivo…';
-    const stream = new EventSource('/api/events/stream');
+    const stream = new EventSource(
+      `/api/events/stream?since=${encodeURIComponent(snapshot.event_cursor || 0)}`
+    );
     stream.onopen = () => {
       document.querySelector('#connection').textContent = 'Stream ao vivo conectado';
     };
+    stream.addEventListener('stream_ready', () => {
+      document.querySelector('#connection').textContent = 'Stream ao vivo conectado';
+    });
     stream.onmessage = message => {
       document.querySelector('#connection').textContent = 'Stream ao vivo conectado';
       accept(JSON.parse(message.data));

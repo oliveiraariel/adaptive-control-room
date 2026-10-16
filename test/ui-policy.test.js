@@ -107,25 +107,37 @@ test('selection is sticky across terminal/liveness reorder and stale sessions ar
   assert.match(app, /SESSION_START_EVENTS/);
   assert.match(app, /sessão acompanhada preservada até nova RUN/);
   assert.match(app, /SEM PROVA DE VIDA/);
-  assert.match(html, /app\.js\?v=20261015-ui-hotfix-v1/);
+  assert.match(html, /app\.js\?v=20261016-session-details-v1/);
 });
 
-test('session picker reconciles options in place and preserves an open manual picker', async () => {
+test('session picker uses an accessible details panel and preserves it during telemetry', async () => {
   const app = await readFile(appUrl, 'utf8');
-  assert.doesNotMatch(app, /select\.innerHTML/);
-  assert.match(app, /select\.insertBefore\(option/);
-  assert.match(app, /document\.activeElement !== select/);
-  assert.match(app, /select\.remove\(select\.options\.length - 1\)/);
+  const html = await readFile(indexUrl, 'utf8');
+  assert.match(html, /<details id="session-picker"/);
+  assert.match(html, /<summary>Sessão operacional Adaptive atual \/ histórico<\/summary>/);
+  assert.match(html, /role="listbox"/);
+  assert.match(app, /picker\.insertBefore\(option/);
+  assert.match(app, /option\.setAttribute\('aria-selected'/);
+  assert.match(app, /event\.currentTarget\.open = false/);
+  assert.doesNotMatch(app, /picker\.innerHTML/);
 });
 
 test('loaded snapshot reports connection progress before SSE opens', async () => {
   const app = await readFile(appUrl, 'utf8');
   assert.match(app, /Snapshot carregado · conectando ao stream ao vivo/);
   assert.match(app, /stream\.onmessage = message =>/);
+  assert.match(app, /stream\.addEventListener\('stream_ready'/);
+  assert.match(app, /snapshot\.event_cursor/);
   assert.match(app, /Stream ao vivo conectado/);
 });
 
 test('card grid does not stretch short cards to the tallest row', async () => {
   const css = await readFile(styleUrl, 'utf8');
   assert.match(css, /\.cards\{[^}]*align-items:start/);
+});
+
+test('session history has bounded internal scrolling', async () => {
+  const css = await readFile(styleUrl, 'utf8');
+  assert.match(css, /\.session-options\{[^}]*max-height:min\(60vh,32rem\)/);
+  assert.match(css, /\.session-options\{[^}]*overflow-y:auto/);
 });

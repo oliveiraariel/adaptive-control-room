@@ -38,7 +38,8 @@ function body(req) {
 
 const server = createServer(async (req, res) => {
   try {
-    const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
+    const requestUrl = new URL(req.url, 'http://127.0.0.1');
+    const pathname = requestUrl.pathname;
     if (req.method === 'GET' && (pathname === '/api/health' || pathname === '/health')) return json(res, 200, {
       ok:true,
       events:store.events.length,
@@ -50,9 +51,7 @@ const server = createServer(async (req, res) => {
       source_error:sourceError,
     });
     if (req.method === 'GET' && pathname === '/api/snapshot') return json(res, 200, {
-      events:store.snapshot(),
-      orchestrations:store.orchestrations(),
-      agents:store.agents(),
+      event_cursor:store.events.length,
       operational_sessions:store.operationalSessions(),
       session_cards:store.operationalSessionSnapshot(),
       session_executions:store.operationalSessionExecutions(),
@@ -60,7 +59,13 @@ const server = createServer(async (req, res) => {
     });
     if (req.method === 'GET' && pathname === '/api/events/stream') {
       res.writeHead(200, {'content-type':'text/event-stream','cache-control':'no-cache','connection':'keep-alive'});
-      res.write(': connected\n\n'); for (const event of store.events) send(res, event); clients.add(res); req.on('close', () => clients.delete(res)); return;
+      // The snapshot is authoritative for history. Reconcile only events written
+      // after its cursor; replaying the whole store blocks interaction.
+      const since = Number(requestUrl.searchParams.get('since'));
+      if (Number.isInteger(since) && since >= 0) {
+        for (const event of store.events.slice(since)) send(res, event);
+      }
+      res.write(': connected\n\nevent: stream_ready\ndata: {}\n\n'); clients.add(res); req.on('close', () => clients.delete(res)); return;
     }
     if (req.method === 'POST' && pathname === '/api/events') {
       const event = projectEvent(await body(req));
