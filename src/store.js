@@ -224,7 +224,13 @@ export class EventStore {
     };
 
     this.#applySessionMetadata(session, normalized);
-    if (isOperationalSessionCloseEvent(normalized)) {
+    if (
+      isOperationalSessionCloseEvent(normalized)
+      && (
+        session.state !== 'CLOSED'
+        || isLaterOrSame(normalized.timestamp, session.status_updated_at)
+      )
+    ) {
       session.state = 'CLOSED';
       session.ended_at = normalized.timestamp || session.last_timestamp;
       session.close_reason = operationalSessionCloseReason(normalized);
@@ -316,17 +322,21 @@ export class EventStore {
       session.kind = 'PROJECT';
     }
 
-    if (event.event_type === 'orchestration_paused') {
+    if (event.event_type === 'orchestration_paused' && isLaterOrSame(event.timestamp, session.status_updated_at)) {
       session.status = 'PAUSED';
       session.status_updated_at = event.timestamp || session.status_updated_at;
     }
 
-    if (event.event_type === 'orchestration_terminalized' && isOperationalSessionCloseEvent(event)) {
+    if (
+      event.event_type === 'orchestration_terminalized'
+      && isOperationalSessionCloseEvent(event)
+      && isLaterOrSame(event.timestamp, session.status_updated_at)
+    ) {
       session.status = event.status || 'BLOCKED';
       session.status_updated_at = event.timestamp || session.status_updated_at;
     }
 
-    if (event.event_type === 'orchestration_completed') {
+    if (event.event_type === 'orchestration_completed' && isLaterOrSame(event.timestamp, session.status_updated_at)) {
       if (isOperationalSessionCloseEvent(event)) {
         session.status = event.status || 'COMPLETED';
         session.status_updated_at = event.timestamp || session.status_updated_at;

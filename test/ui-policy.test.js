@@ -38,7 +38,7 @@ test('current operational session is visually distinguished from historical sess
   const app = await readFile(appUrl, 'utf8');
   const html = await readFile(indexUrl, 'utf8');
   assert.match(html, /Sessão operacional Adaptive atual \/ histórico/);
-  assert.match(app, /Acompanhando automaticamente a sessão operacional atual/);
+  assert.match(app, /Acompanhamento automático ativo · sessão acompanhada preservada até nova RUN/);
   assert.match(app, /Histórico selecionado · acompanhamento automático pausado/);
   assert.match(app, /run\.state === 'ACTIVE'/);
 });
@@ -97,4 +97,15 @@ test('session picker identifies historical runs by timestamp and orchestration a
   assert.match(app, /orchestrationShort = String\(run\.orchestration_id/);
   assert.match(app, /aLive !== bLive/);
   assert.match(app, /Mais recente/);
+});
+
+test('selection is sticky across terminal/liveness reorder and stale sessions are identified', async () => {
+  const app = await readFile(appUrl, 'utf8');
+  const selection = await readFile(new URL('../public/run-selection.js', import.meta.url), 'utf8');
+  const html = await readFile(indexUrl, 'utf8');
+  assert.match(selection, /newlyStartedRun/);
+  assert.match(app, /SESSION_START_EVENTS/);
+  assert.match(app, /sessão acompanhada preservada até nova RUN/);
+  assert.match(app, /SEM PROVA DE VIDA/);
+  assert.match(html, /app\.js\?v=20261014-selection-v2/);
 });
