@@ -326,8 +326,7 @@ function renderRuns() {
   sortRuns();
   syncSelectedRun();
   const select = document.querySelector('#orchestration');
-
-  select.innerHTML = runs.map((run, index) => {
+  const options = runs.map((run, index) => {
     const identity = runIdentity(run);
     const active = run.state === 'ACTIVE';
     const position = index === 0 ? 'Mais recente' : 'Histórico';
@@ -338,10 +337,36 @@ function renderRuns() {
     const cardsForRun = [...cards.values()].filter(card => card.operational_session_id === identity);
     const runDate = formatTime(run.started_at || run.last_timestamp);
     const orchestrationShort = String(run.orchestration_id || '?').slice(0, 12);
-    return `<option value="${esc(identity)}">${position} · ${esc(runDate)} · ${esc(orchestrationShort)} · RUN #${esc(run.sequence || '?')} · ${esc(status)} · ${cardsForRun.length} Work Units</option>`;
-  }).join('');
+    return {
+      value: identity,
+      label: `${position} · ${runDate} · ${orchestrationShort} · RUN #${run.sequence || '?'} · ${status} · ${cardsForRun.length} Work Units`,
+    };
+  });
 
-  if (selectedRun) select.value = selectedRun;
+  // Reconcile options in place. Replacing the option list while a user is
+  // browsing the native picker closes it and can discard an in-progress choice.
+  for (let index = 0; index < options.length; index += 1) {
+    const desired = options[index];
+    let option = select.options[index];
+    if (!option || option.value !== desired.value) {
+      option = [...select.options].find(item => item.value === desired.value);
+      if (option) {
+        select.insertBefore(option, select.options[index] || null);
+      } else {
+        option = document.createElement('option');
+        option.value = desired.value;
+        select.insertBefore(option, select.options[index] || null);
+      }
+    }
+    if (option.textContent !== desired.label) option.textContent = desired.label;
+  }
+  while (select.options.length > options.length) {
+    select.remove(select.options.length - 1);
+  }
+
+  if (selectedRun && document.activeElement !== select && select.value !== selectedRun) {
+    select.value = selectedRun;
+  }
   const run = currentSession();
   if (!run) {
     document.querySelector('#run-meta').textContent = 'Nenhuma sessão operacional selecionada';
@@ -528,11 +553,15 @@ fetch('/api/snapshot')
     renderRuns();
     render();
 
+    document.querySelector('#connection').textContent = 'Snapshot carregado · conectando ao stream ao vivo…';
     const stream = new EventSource('/api/events/stream');
     stream.onopen = () => {
       document.querySelector('#connection').textContent = 'Stream ao vivo conectado';
     };
-    stream.onmessage = message => accept(JSON.parse(message.data));
+    stream.onmessage = message => {
+      document.querySelector('#connection').textContent = 'Stream ao vivo conectado';
+      accept(JSON.parse(message.data));
+    };
     stream.onerror = () => {
       document.querySelector('#connection').textContent = 'Reconectando…';
     };
