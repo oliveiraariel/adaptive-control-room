@@ -185,6 +185,93 @@ test('older terminal events cannot overwrite a newer final decision', async () =
   assert.equal(run.final_status, FINAL_STATUSES.SUCCEEDED);
 });
 
+test('terminal project projection preserves all Work Units and exposes review divergence', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'control-room-sgfp-projection-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+  await store.append(projectEvent({
+    event_id: 'sgfp-start',
+    event_type: 'ORCHESTRATION_STARTED',
+    orchestration_id: 'sgfp',
+    mode: 'project',
+    timestamp: '2026-10-14T21:08:05Z',
+  }));
+
+  for (let index = 1; index <= 14; index += 1) {
+    const review = index >= 13;
+    await store.append(projectEvent({
+      event_id: `sgfp-wu-${index}`,
+      event_type: 'WORK_UNIT_STATUS_CHANGED',
+      orchestration_id: 'sgfp',
+      work_unit_id: `W${String(index).padStart(2, '0')}`,
+      status: review ? 'REVISION_REQUIRED' : 'COMPLETED',
+      verdict: 'ACCEPTED',
+      execution_id: `sgfp-exec-${index}`,
+      attempt: 1,
+      timestamp: `2026-10-14T21:${String(10 + index).padStart(2, '0')}:00Z`,
+    }));
+  }
+
+  await store.append(projectEvent({
+    event_id: 'sgfp-completed',
+    event_type: 'ORCHESTRATION_COMPLETED',
+    orchestration_id: 'sgfp',
+    status: 'COMPLETED',
+    terminal: true,
+    timestamp: '2026-10-14T21:41:33Z',
+  }));
+  await store.append(projectEvent({
+    event_id: 'sgfp-terminal-heartbeat',
+    event_type: 'ORCHESTRATION_HEARTBEAT',
+    orchestration_id: 'sgfp',
+    status: 'COMPLETED',
+    controller_state: 'TERMINAL',
+    terminal: true,
+    last_heartbeat_at: Date.parse('2026-10-14T21:41:33Z') / 1000,
+    timestamp: '2026-10-14T21:41:33Z',
+  }));
+
+  const session = store.operationalSessions()[0];
+  const cards = store.operationalSessionSnapshot(session.operational_session_id);
+  assert.equal(session.state, 'CLOSED');
+  assert.equal(session.status, 'COMPLETED');
+  assert.equal(session.work_unit_count, 14);
+  assert.equal(session.execution_count, 14);
+  assert.equal(session.completed_work_unit_count, 12);
+  assert.equal(session.review_work_unit_count, 2);
+  assert.equal(cards.filter(card => card.status === 'REVISION_REQUIRED').length, 2);
+  assert.equal(cards.filter(card => card.status === 'REVISION_REQUIRED' && card.verdict === 'ACCEPTED').length, 2);
+  assert.equal(store.orchestrations()[0].final_status, FINAL_STATUSES.SUCCEEDED);
+});
+
+test('older terminal event and heartbeat cannot regress a closed session', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'control-room-terminal-order-'));
+  const store = new EventStore(join(dir, 'events.jsonl'));
+  await store.append(projectEvent({
+    event_id: 'order-start', event_type: 'ORCHESTRATION_STARTED', orchestration_id: 'ordered',
+    timestamp: '2026-10-14T10:00:00Z',
+  }));
+  await store.append(projectEvent({
+    event_id: 'order-completed', event_type: 'ORCHESTRATION_COMPLETED', orchestration_id: 'ordered',
+    status: 'COMPLETED', terminal: true, timestamp: '2026-10-14T10:03:00Z',
+  }));
+  await store.append(projectEvent({
+    event_id: 'order-old-terminal', event_type: 'ORCHESTRATION_TERMINALIZED', orchestration_id: 'ordered',
+    status: 'BLOCKED', terminal: true, timestamp: '2026-10-14T10:01:00Z',
+  }));
+  await store.append(projectEvent({
+    event_id: 'order-old-heartbeat', event_type: 'ORCHESTRATION_HEARTBEAT', orchestration_id: 'ordered',
+    status: 'RUNNING', controller_state: 'ACTIVE', heartbeat_sequence: 1,
+    last_heartbeat_at: Date.parse('2026-10-14T10:01:00Z') / 1000,
+    timestamp: '2026-10-14T10:01:00Z',
+  }));
+
+  const session = store.operationalSessions()[0];
+  assert.equal(session.state, 'CLOSED');
+  assert.equal(session.status, 'COMPLETED');
+  assert.equal(session.close_reason, 'COMPLETED');
+  assert.equal(session.liveness, 'TERMINAL');
+});
+
 
 test('accepts and preserves recovery guardian lifecycle metadata', async () => {
   const event = projectEvent({

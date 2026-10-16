@@ -1,12 +1,15 @@
 const identity = run => run?.operational_session_id || run?.orchestration_id;
 
-export function chooseRunSelection(runs, selectedRun, followLatest) {
+export function chooseRunSelection(runs, selectedRun, followLatest, newlyStartedRun) {
   const latest = identity(runs[0]);
   if (!latest) return undefined;
 
   const selectedStillExists = Boolean(selectedRun)
     && runs.some(run => identity(run) === selectedRun);
-  if (followLatest || !selectedStillExists) return latest;
+  if (!selectedStillExists) return latest;
+  if (followLatest && newlyStartedRun && newlyStartedRun !== selectedRun) {
+    return identity(runs.find(run => identity(run) === newlyStartedRun)) || selectedRun;
+  }
   return selectedRun;
 }
 

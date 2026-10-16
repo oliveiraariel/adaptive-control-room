@@ -7,6 +7,13 @@ let runs = [];
 let selectedRun;
 let followLatest = true;
 const SELECTION_STORAGE_KEY = 'adaptive-control-room:session-selection:v1';
+const SESSION_START_EVENTS = new Set([
+  'orchestration_admitted',
+  'orchestration_started',
+  'orchestration_supervisor_started',
+  'worker_dispatched',
+  'worker_started',
+]);
 
 function readSelectionPreference() {
   try {
@@ -211,6 +218,7 @@ function updateSession(event) {
   const sessionId = sessionIdOf(event);
   if (!sessionId) return;
   let run = runs.find(item => runIdentity(item) === sessionId);
+  const created = !run;
   if (!run) {
     run = {
       operational_session_id: sessionId,
@@ -251,24 +259,28 @@ function updateSession(event) {
     }
   }
 
-  if (isSessionCloseEvent(event)) {
+  if (
+    isSessionCloseEvent(event)
+    && (!run.status_updated_at || !event.timestamp || event.timestamp >= run.status_updated_at)
+  ) {
     run.state = 'CLOSED';
     run.ended_at = event.timestamp || run.last_timestamp;
     run.close_reason = event.event_type === 'orchestration_paused'
       ? 'PAUSED'
       : (event.status || 'CLOSED');
     run.status = event.status || run.close_reason;
+    run.status_updated_at = event.timestamp || run.status_updated_at;
   }
 
   sortRuns();
-  syncSelectedRun();
+  return created && SESSION_START_EVENTS.has(event.event_type) ? sessionId : undefined;
 }
 
 function accept(event) {
   const sessionId = sessionIdOf(event);
   if (!sessionId) return;
 
-  updateSession(event);
+  const newlyStartedRun = updateSession(event);
   acceptExecution(event);
 
   if (event.event_type?.startsWith('checkpoint_reconciliation_')) {
@@ -284,12 +296,13 @@ function accept(event) {
     cards.set(key, mergeCard(previous, event));
   }
 
+  syncSelectedRun(newlyStartedRun);
   renderRuns();
   render();
 }
 
-function syncSelectedRun() {
-  selectedRun = chooseRunSelection(runs, selectedRun, followLatest);
+function syncSelectedRun(newlyStartedRun) {
+  selectedRun = chooseRunSelection(runs, selectedRun, followLatest, newlyStartedRun);
 }
 
 function livenessDescription(run) {
@@ -320,7 +333,7 @@ function renderRuns() {
     const position = index === 0 ? 'Mais recente' : 'Histórico';
     const liveness = deriveSessionLiveness(run);
     const status = active
-      ? (liveness === 'LIVE' ? 'LIGADA' : liveness === 'STALE' ? 'SEM VIDA' : 'ABERTA')
+      ? (liveness === 'LIVE' ? 'LIGADA' : 'SEM PROVA DE VIDA')
       : esc(run.status || run.close_reason || 'ENCERRADA');
     const cardsForRun = [...cards.values()].filter(card => card.operational_session_id === identity);
     const runDate = formatTime(run.started_at || run.last_timestamp);
@@ -338,7 +351,7 @@ function renderRuns() {
   const values = currentCards();
   const executionCount = currentExecutions().length;
   const selectionMode = followLatest
-    ? 'Acompanhando automaticamente a sessão operacional atual'
+    ? 'Acompanhamento automático ativo · sessão acompanhada preservada até nova RUN'
     : 'Histórico selecionado · acompanhamento automático pausado';
   const end = run.state === 'CLOSED'
     ? ` · encerrou ${esc(formatTime(run.ended_at || run.last_timestamp))}`

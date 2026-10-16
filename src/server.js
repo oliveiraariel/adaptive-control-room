@@ -38,7 +38,8 @@ function body(req) {
 
 const server = createServer(async (req, res) => {
   try {
-    if (req.method === 'GET' && (req.url === '/api/health' || req.url === '/health')) return json(res, 200, {
+    const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
+    if (req.method === 'GET' && (pathname === '/api/health' || pathname === '/health')) return json(res, 200, {
       ok:true,
       events:store.events.length,
       store:canonicalStorePath,
@@ -48,7 +49,7 @@ const server = createServer(async (req, res) => {
       last_source_event_at:lastSourceEventAt,
       source_error:sourceError,
     });
-    if (req.method === 'GET' && req.url === '/api/snapshot') return json(res, 200, {
+    if (req.method === 'GET' && pathname === '/api/snapshot') return json(res, 200, {
       events:store.snapshot(),
       orchestrations:store.orchestrations(),
       agents:store.agents(),
@@ -57,19 +58,19 @@ const server = createServer(async (req, res) => {
       session_executions:store.operationalSessionExecutions(),
       checkpoint_administrations:store.checkpointAdministrations(),
     });
-    if (req.method === 'GET' && req.url === '/api/events/stream') {
+    if (req.method === 'GET' && pathname === '/api/events/stream') {
       res.writeHead(200, {'content-type':'text/event-stream','cache-control':'no-cache','connection':'keep-alive'});
       res.write(': connected\n\n'); for (const event of store.events) send(res, event); clients.add(res); req.on('close', () => clients.delete(res)); return;
     }
-    if (req.method === 'POST' && req.url === '/api/events') {
+    if (req.method === 'POST' && pathname === '/api/events') {
       const event = projectEvent(await body(req));
       if (await store.append(event)) for (const client of clients) send(client, event);
       return json(res, 202, {accepted:true, event});
     }
-    if (req.method === 'GET' && req.url === '/') { res.writeHead(200, {'content-type':'text/html'}); return res.end(await readFile(join(root,'public/index.html'))); }
-    if (req.method === 'GET' && req.url === '/app.js') { res.writeHead(200, {'content-type':'text/javascript'}); return res.end(await readFile(join(root,'public/app.js'))); }
-    if (req.method === 'GET' && req.url === '/run-selection.js') { res.writeHead(200, {'content-type':'text/javascript'}); return res.end(await readFile(join(root,'public/run-selection.js'))); }
-    if (req.method === 'GET' && req.url === '/style.css') { res.writeHead(200, {'content-type':'text/css'}); return res.end(await readFile(join(root,'public/style.css'))); }
+    if (req.method === 'GET' && pathname === '/') { res.writeHead(200, {'content-type':'text/html','cache-control':'no-cache'}); return res.end(await readFile(join(root,'public/index.html'))); }
+    if (req.method === 'GET' && pathname === '/app.js') { res.writeHead(200, {'content-type':'text/javascript','cache-control':'no-cache'}); return res.end(await readFile(join(root,'public/app.js'))); }
+    if (req.method === 'GET' && pathname === '/run-selection.js') { res.writeHead(200, {'content-type':'text/javascript','cache-control':'no-cache'}); return res.end(await readFile(join(root,'public/run-selection.js'))); }
+    if (req.method === 'GET' && pathname === '/style.css') { res.writeHead(200, {'content-type':'text/css','cache-control':'no-cache'}); return res.end(await readFile(join(root,'public/style.css'))); }
     json(res, 404, {error:'not found'});
   } catch (error) { json(res, error.message === 'payload too large' ? 413 : 400, {error:error.message}); }
 });
