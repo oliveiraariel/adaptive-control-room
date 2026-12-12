@@ -99,6 +99,17 @@ export function projectEvent(input) {
     result_ref: text(input.result_ref, TYPES.string),
     usage: usage(input.usage), cost: cost(input.cost)
   };
+  // Only phase IDs and counts may leave the interview boundary.
+  if (eventType === 'orchestration_started' && typeof input.engineering_phase === 'string'
+      && /^(V|P|0[2-9]|1[0-4]|DONE)$/.test(input.engineering_phase)) {
+    event.engineering_phase = input.engineering_phase;
+    const {interview_total: total, interview_resolved: resolved} = input;
+    if (Number.isSafeInteger(total) && total > 0 &&
+        Number.isSafeInteger(resolved) && resolved >= 0 && resolved <= total) {
+      event.interview_total = total;
+      event.interview_resolved = resolved;
+    }
+  }
   if (!event.orchestration_id && !event.work_unit_id) throw new Error('correlation identifier required');
   return Object.fromEntries(Object.entries(event).filter(([, v]) => v !== undefined));
 }

@@ -234,6 +234,11 @@ function updateSession(event) {
     runs.push(run);
   }
 
+  if (event.event_type === 'orchestration_started' && event.engineering_phase) {
+    run.engineering_phase = event.engineering_phase;
+    run.interview_total = event.interview_total;
+    run.interview_resolved = event.interview_resolved;
+  }
   if (event.timestamp && (!run.started_at || event.timestamp < run.started_at)) run.started_at = event.timestamp;
   if (event.timestamp && (!run.last_timestamp || event.timestamp > run.last_timestamp)) run.last_timestamp = event.timestamp;
 
@@ -419,11 +424,45 @@ function renderSessionStatus() {
     `${detail} ${livenessDescription(run)}. O Control Room observa telemetria do Adaptive; não transforma recovery, zero Workers momentâneo ou reinício de controller em uma nova RUN.`;
 }
 
+const phaseNames = {
+  V: 'Visão', P: 'Plano e governança', '02': 'Levantamento', '03': 'Especificação',
+  '04': 'Casos de uso', '05': 'Mapa de domínio', '06': 'MER conceitual',
+  '07': 'DER lógico', '08': 'Modelo físico', '09': 'Arquitetura', '10': 'Backend e API',
+  '11': 'Interface e integração', '12': 'Homologação', '13': 'Entrega e implantação',
+  '14': 'Operação e evolução', DONE: 'Ciclo encerrado',
+};
+
+function renderEngineering(run, units) {
+  const panel = document.querySelector('#engineering');
+  const phase = run?.engineering_phase;
+  if (!panel) return;
+  panel.hidden = !Object.hasOwn(phaseNames, phase);
+  if (panel.hidden) return;
+  const total = run.interview_total;
+  const resolved = run.interview_resolved;
+  const blocked = units.filter(u => u.status === 'BLOCKED' && u.reason?.startsWith('engineering-gate:'));
+  document.querySelector('#phase-label').textContent = phase === 'DONE'
+    ? phaseNames.DONE : [phase, phaseNames[phase]].join(' · ');
+  document.querySelector('#phase-coverage').hidden = !total;
+  if (total) {
+    document.querySelector('#phase-count').textContent = resolved + ' de ' + total + ' decisões resolvidas';
+    const bar = document.querySelector('#phase-progress');
+    bar.max = total;
+    bar.value = resolved;
+  }
+  const note = !total ? 'Sem entrevista ativa.' : resolved === total
+    ? 'Entrevista concluída. O aceite da fase é registrado separadamente.'
+    : 'Pendências da entrevista: ' + (total - resolved) + '. Consulte adaptive-engineering interview.';
+  document.querySelector('#phase-note').textContent = note +
+    (blocked.length ? ' Tarefas bloqueadas pela governança: ' + blocked.map(u => u.work_unit_id).join(', ') + '.' : '');
+}
+
 function render() {
   const values = currentCards();
   const run = currentSession();
   const liveness = deriveSessionLiveness(run);
 
+  renderEngineering(run, values);
   const ordered = [...values].sort((a, b) => {
     const byStart = (a.started_at || '').localeCompare(b.started_at || '');
     return byStart || String(a.work_unit_id).localeCompare(String(b.work_unit_id));

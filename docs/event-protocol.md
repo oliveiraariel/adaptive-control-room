@@ -21,3 +21,11 @@ tokens,
 headers, cookies, and unknown fields are never persisted or sent to the UI.
 Task/objective prose is intentionally excluded from the cross-process event
 contract; the UI identifies work by role, Work Unit ID, status, and metadata.
+
+## Engineering snapshot
+
+On orchestration_started the optional engineering_phase is V, P, 02 through 14, or DONE.
+interview_total and interview_resolved are non-negative integers with resolved at most total.
+The summary belongs to the selected operational session at its start, including on reload.
+No interview text, reviewer identities or answers are needed. A completed interview does not imply human approval.
+Older events without a phase have no engineering panel.
