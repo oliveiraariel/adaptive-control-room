@@ -235,6 +235,7 @@ function updateSession(event) {
   }
 
   if (event.event_type === 'orchestration_started' && event.engineering_phase) {
+    if (event.project_id) run.project_id = event.project_id;
     run.engineering_phase = event.engineering_phase;
     run.interview_total = event.interview_total;
     run.interview_resolved = event.interview_resolved;
@@ -438,6 +439,11 @@ function renderEngineering(run, units) {
   if (!panel) return;
   panel.hidden = !Object.hasOwn(phaseNames, phase);
   if (panel.hidden) return;
+  const link = document.querySelector('#project-link');
+  if (link) {
+    link.hidden = !run.project_id;
+    link.href = '/projects#' + encodeURIComponent(run.project_id || '');
+  }
   const total = run.interview_total;
   const resolved = run.interview_resolved;
   const blocked = units.filter(u => u.status === 'BLOCKED' && u.reason?.startsWith('engineering-gate:'));
@@ -463,6 +469,11 @@ function render() {
   const liveness = deriveSessionLiveness(run);
 
   renderEngineering(run, values);
+  const checkpointReview = document.querySelector("#checkpoint-review");
+  if (checkpointReview && checkpointReview.dataset.selected !== selectedRun) {
+    checkpointReview.dataset.selected = selectedRun;
+    reconcile();
+  }
   const ordered = [...values].sort((a, b) => {
     const byStart = (a.started_at || '').localeCompare(b.started_at || '');
     return byStart || String(a.work_unit_id).localeCompare(String(b.work_unit_id));
@@ -615,6 +626,8 @@ fetch('/api/snapshot')
       accept(JSON.parse(message.data));
     };
     stream.onerror = () => {
+      stream.close();
+      setTimeout(() => location.reload(), 5000);
       document.querySelector('#connection').textContent = 'Reconectando…';
     };
 
@@ -625,4 +638,39 @@ fetch('/api/snapshot')
   })
   .catch(() => {
     document.querySelector('#connection').textContent = 'Desconectado';
+    setTimeout(() => location.reload(), 10000);
   });
+
+// Compare the latest persisted worker states without mutating the observed session.
+async function reconcile() {
+  const run = currentSession();
+  const box = document.querySelector('#checkpoint-review');
+  if (!box) return;
+  box.textContent = '';
+  if (!run?.project_id || run.state !== 'ACTIVE') return;
+  try {
+    const data = await (await fetch('/api/projects', {cache:'no-store'})).json();
+    if (run !== currentSession()) return;
+    const project = data.projects.find(p=>p.id === run.project_id);
+    const saved = project?.runs?.find(r=>r.id === run.orchestration_id);
+    if (data.stale || !saved || project.integrity_error || project.checkpoint_warning) {
+      box.textContent = 'Checkpoint indisponível ou antigo. Confira o estado no Adaptive.';
+      return;
+    }
+    if (!saved.current) {
+      box.textContent = 'O manifesto mudou desde esta execução. Consulte o projeto atualizado.';
+      return;
+    }
+    const live = currentCards();
+    const diffs = saved.units.filter(u=>!live.some(c=>c.work_unit_id===u.id && c.status===u.state));
+    const missing = live.filter(c=>!saved.units.some(u=>u.id===c.work_unit_id));
+    box.textContent = [
+      saved.terminal ? 'O checkpoint informa encerramento. Confira o evento final.' : '',
+      ...diffs.map(u=>u.id+' · checkpoint '+u.state),
+      ...missing.map(c=>c.work_unit_id+' · sem registro no checkpoint'),
+      ...saved.units.filter(u=>u.activities.length || u.criteria.length)
+        .map(u=>u.id+' → '+[...u.activities,...u.criteria].join(', '))
+    ].filter(Boolean).join(' | ');
+  } catch { box.textContent = 'Não foi possível conferir o checkpoint.'; }
+}
+setInterval(reconcile, 10000);

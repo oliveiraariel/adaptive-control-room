@@ -14,3 +14,8 @@
 #phase-note{font-size:.9rem;overflow-wrap:anywhere}
 #phase-coverage{flex:0 1 250px;font-size:.9rem}
 .engineering progress{display:block;width:100%;height:12px;margin-top:8px;accent-color:#58d2b4}
+
+.modules{display:inline-flex;background:#181e32;border:1px solid #374161;padding:4px;gap:3px;border-radius:12px;margin:10px 0}
+.modules a,#project-link{color:#b8c8ff;text-decoration:none;font-size:.94rem;padding:8px 19px;border-radius:8px}
+.modules a[aria-current],.modules a:hover{background:#354577;color:white}
+#project-link{text-decoration:underline;padding-left:0}

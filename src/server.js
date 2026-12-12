@@ -1,3 +1,5 @@
+import {portfolio} from './projects.js';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
@@ -40,6 +42,15 @@ const server = createServer(async (req, res) => {
   try {
     const requestUrl = new URL(req.url, 'http://127.0.0.1');
     const pathname = requestUrl.pathname;
+    if (req.method === 'GET' && pathname === '/api/projects') {
+      res.setHeader('Cache-Control','no-store');
+      return json(res,200,await portfolio());
+    }
+    if (req.method === 'GET' && ['/projects','/projects.js','/projects.css'].includes(pathname)) {
+      const ext = pathname === '/projects' ? 'html' : pathname.slice(10);
+      res.writeHead(200, {'content-type':ext === 'js' ? 'text/javascript' : 'text/'+ext, 'cache-control':'no-cache'});
+      return res.end(await readFile(join(root,'public','projects.'+ext)));
+    }
     if (req.method === 'GET' && (pathname === '/api/health' || pathname === '/health')) return json(res, 200, {
       ok:true,
       events:store.events.length,
@@ -81,22 +92,36 @@ const server = createServer(async (req, res) => {
 });
 
 await store.load();
+let prefix = '';
+let reading = false;
 async function ingestAdaptiveEvents() {
+  if (reading) return;
+  reading = true;
   try {
     const raw = await readFile(sourcePath, 'utf8');
-    const lines = raw.split('\n').filter(Boolean);
-    if (lines.length < sourceOffset) sourceOffset = 0;
+    const lines = raw.split('\n');
+    const tail = lines.at(-1);
+    if (tail) {
+      try { JSON.parse(tail); } catch { lines.pop(); }
+    }
+    if (!lines.at(-1)) lines.pop();
+    const signature = n => createHash('sha256').update(lines.slice(0,n).join('\n')).digest('hex');
+    if (lines.length < sourceOffset || signature(sourceOffset) !== prefix) sourceOffset = 0;
     sourceStatus = 'connected';
     sourceError = undefined;
     lastSourceReadAt = new Date().toISOString();
     for (const line of lines.slice(sourceOffset)) {
+      let event;
       try {
-        const event = projectEvent(JSON.parse(line));
-        lastSourceEventAt = event.timestamp || new Date().toISOString();
-        if (await store.append(event)) for (const client of clients) send(client, event);
-      } catch { /* malformed external lines fail closed */ }
+        const parsed = JSON.parse(line);
+        if (!parsed.event_id) parsed.event_id = createHash('sha256').update(line).digest('hex');
+        event = projectEvent(parsed);
+      } catch { continue; }
+      lastSourceEventAt = event.timestamp;
+      if (await store.append(event)) for (const client of clients) send(client, event);
     }
     sourceOffset = lines.length;
+    prefix = signature(sourceOffset);
   } catch (error) {
     if (error.code === 'ENOENT') {
       sourceStatus = 'waiting';
@@ -106,7 +131,7 @@ async function ingestAdaptiveEvents() {
       sourceError = error.message;
       console.error('Adaptive event source error:', error.message);
     }
-  }
+  } finally { reading = false; }
 }
 await ingestAdaptiveEvents();
 setInterval(ingestAdaptiveEvents, 500);

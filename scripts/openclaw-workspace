@@ -152,6 +152,15 @@ open_workspace() {
 }
 
 command_name="${1:-start}"
+if [[ "$command_name" == start || "$command_name" == restart ]]; then
+  if systemctl --user is-enabled --quiet adaptive-project.timer 2>/dev/null; then
+    systemctl --user start adaptive-project.timer || echo "Confira adaptive-project.timer" >&2
+    systemctl --user start --no-block adaptive-project.service || echo "Confira adaptive-project.service" >&2
+  fi
+  if command -v openclaw >/dev/null && systemctl --user is-enabled --quiet openclaw-gateway.service 2>/dev/null && ! systemctl --user is-active --quiet openclaw-gateway.service; then
+    openclaw gateway start || echo "Confira o Gateway antes de usar o chat." >&2
+  fi
+fi
 case "$command_name" in
   start)
     open_workspace
