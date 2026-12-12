@@ -107,7 +107,7 @@ test('selection is sticky across terminal/liveness reorder and stale sessions ar
   assert.match(app, /SESSION_START_EVENTS/);
   assert.match(app, /sessão acompanhada preservada até nova RUN/);
   assert.match(app, /SEM PROVA DE VIDA/);
-  assert.match(html, /app\.js\?v=20261016-session-details-v1/);
+  assert.match(html, /app\.js\?v=20261212-engineering/);
 });
 
 test('session picker uses an accessible details panel and preserves it during telemetry', async () => {

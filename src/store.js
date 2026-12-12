@@ -290,6 +290,12 @@ export class EventStore {
   }
 
   #applySessionMetadata(session, event) {
+    if (event.event_type === 'orchestration_started' && event.engineering_phase) {
+      session.engineering_phase = event.engineering_phase;
+      session.interview_total = event.interview_total;
+      session.interview_resolved = event.interview_resolved;
+    }
+
     if (event.timestamp && (!session.started_at || event.timestamp < session.started_at)) session.started_at = event.timestamp;
     if (event.timestamp && (!session.last_timestamp || event.timestamp > session.last_timestamp)) session.last_timestamp = event.timestamp;
 
