@@ -122,3 +122,19 @@ fail-closed payload projection, parallel Work Units, explicit final-work status,
 heartbeat liveness and stale-run detection. The cross-process contract excludes
 objective prose, prompts, transcripts, reasoning, credentials, token contents and
 raw results.
+
+## Projetos e Operações
+
+A rota / continua mostrando as sessões e a telemetria. /projects exibe o portfólio cadastrado pelo operador. Abra a fase no painel de Operações para conferir o projeto vinculado. A comparação com o checkpoint indica divergências sem sobrescrever o resultado do agente. O gráfico usa pontos aceitos e escopo vigente em cada revisão. Conclusões técnicas não dão crédito automático.
+
+Atualize o Adaptive e o catálogo juntos. Siga o [guia de ativação e recuperação](https://github.com/oliveiraariel/adaptive-ai-orchestrator/blob/main/docs/process/PROJECTS.md). Execute os dois serviços com o mesmo usuário e XDG_STATE_HOME. Após atualizar esta cópia limpa na main, rode na raiz deste repositório com a versão desejada do Node ativa.
+
+```bash
+node --test
+bash scripts/install-openclaw-workspace.sh
+openclaw-workspace restart
+```
+
+O instalador recria a unidade de usuário e o launcher. Preserve personalizações antes de reinstalar. O launcher inicia o Gateway e o timer de projetos se já habilitados. Parar o painel mantém o timer independente. Use adaptive-project-service --stop para suspender o timer.
+
+A API GET /api/projects lê exclusivamente a projeção em adaptive-ai-orchestrator/projects/portfolio.json no diretório de estado. Ela não aceita caminhos, escritas, respostas da entrevista ou conteúdo dos documentos como parâmetros. A projeção inclui nomes de projetos, identificadores, títulos, caminhos relativos e metadados. Use somente em loopback sob usuário confiável. Uma leitura com mais de três minutos exige verificação. Se a projeção desaparecer, rode adaptive-project tick. Consulte o painel de sincronização antes de desligar o computador.

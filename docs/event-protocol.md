@@ -29,3 +29,5 @@ interview_total and interview_resolved are non-negative integers with resolved a
 The summary belongs to the selected operational session at its start, including on reload.
 No interview text, reviewer identities or answers are needed. A completed interview does not imply human approval.
 Older events without a phase have no engineering panel.
+
+An orchestration_started event with an engineering phase may carry project_id (32 lowercase hex digits). This links the session to a separately refreshed local portfolio. No event can authorize a project approval. Source truncation, incomplete trailing lines and same-size replacements are reconciled using the processed prefix. Stream reconnects reload the authoritative snapshot.

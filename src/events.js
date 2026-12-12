@@ -102,6 +102,7 @@ export function projectEvent(input) {
   // Only phase IDs and counts may leave the interview boundary.
   if (eventType === 'orchestration_started' && typeof input.engineering_phase === 'string'
       && /^(V|P|0[2-9]|1[0-4]|DONE)$/.test(input.engineering_phase)) {
+    if (/^[0-9a-f]{32}$/.test(input.project_id)) event.project_id = input.project_id;
     event.engineering_phase = input.engineering_phase;
     const {interview_total: total, interview_resolved: resolved} = input;
     if (Number.isSafeInteger(total) && total > 0 &&

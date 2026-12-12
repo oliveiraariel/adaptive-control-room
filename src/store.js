@@ -173,7 +173,15 @@ export class EventStore {
     }));
   }
 
-  async append(event) {
+  #queue = Promise.resolve();
+
+  append(event) {
+    const write = this.#queue.then(() => this.#persist(event));
+    this.#queue = write.catch(() => {});
+    return write;
+  }
+
+  async #persist(event) {
     if (this.ids.has(event.event_id)) return false;
     await mkdir(dirname(this.path), { recursive: true });
     const normalized = this.#assignOperationalSession(event);
@@ -291,6 +299,7 @@ export class EventStore {
 
   #applySessionMetadata(session, event) {
     if (event.event_type === 'orchestration_started' && event.engineering_phase) {
+      if (event.project_id) session.project_id = event.project_id;
       session.engineering_phase = event.engineering_phase;
       session.interview_total = event.interview_total;
       session.interview_resolved = event.interview_resolved;
